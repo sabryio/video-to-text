@@ -1,0 +1,43 @@
+[project]
+name = "video-to-text"
+version = "0.1.0"
+description = "تفريغ الفيديو والصوت إلى نص على الجهاز، بواجهة عربية"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["pywebview>=6.2.1", "faster-whisper>=1.2.1", "numpy>=2.5.5"]
+
+[dependency-groups]
+dev = ["pytest>=8.3", "ruff>=0.9", "ty>=1.4"]
+
+[project.scripts]
+video-to-text = "video_to_text.presentation.app:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/video_to_text"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "C4", "PIE"]
+# النصوص العربية بتتقرأ كحروف لاتينية متشابهة؛ القاعدة دي مش مفيدة هنا
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["video_to_text"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.src]
+include = ["src", "tests"]
