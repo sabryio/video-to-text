@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
-import json
 import os
 import subprocess
 from pathlib import Path
@@ -20,6 +18,8 @@ from video_to_text.application.save_text import SaveTextUseCase
 from video_to_text.application.use_case import TranscribeUseCase
 from video_to_text.domain.models import SUPPORTED_EXTENSIONS, AudioFormat
 from video_to_text.domain.ports import FileCopier, Mp3Encoder
+
+from .orpc_bridge import SubscriptionHub
 
 FILE_TYPES = (
     "Video and audio files (" + ";".join(f"*{ext}" for ext in sorted(SUPPORTED_EXTENSIONS)) + ")",
@@ -44,7 +44,8 @@ class Bridge:
         copier: FileCopier,
         models: list[dict[str, Any]],
         default_model: str,
-        sink: Any = None,
+        hub: SubscriptionHub,
+        sink: Any,
     ) -> None:
         self._manager = manager
         self._settings_store = settings_store
@@ -55,7 +56,10 @@ class Bridge:
         self._copier = copier
         self._models = models
         self._default_model = default_model
-        self._sink = sink  # WebviewEventSink — needed by watch_job
+        self._hub = hub  # protocol hub — powers watch_job / sub_cancel
+        self._sink = sink  # app-level event sink — powers push_file / push_error
+        self._hub = hub  # protocol hub — powers watch_job / sub_cancel
+        self._sink = sink  # app-level event sink — powers push_file / push_error
         self._window: Any = None
         self._current: dict[str, Any] | None = None
         self._last_output = ""
@@ -202,29 +206,25 @@ class Bridge:
         return {"opened": str(folder)}
 
     def watch_job(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Opens a subscription for real-time job events.
+        """Opens a streaming subscription for a job's real-time events.
 
-        Returns {"__sub__": "<id>"} which PywebviewLink converts into an
-        AsyncIteratorClass. Python pushes frames via WebviewEventSink which
-        calls window.__orpc_frame__("<id>", <frame_json>) for every event.
-
-        The subscription is keyed to the job_id supplied in payload so that
-        only events for that specific job are forwarded.
+        Returns the subscription descriptor, which PywebviewLink converts
+        into an AsyncIterator. The hub publishes every JobEvent whose job_id
+        matches the requested one; the stream closes when the job terminates.
         """
-        import uuid
-
         payload = payload or {}
         job_id = str(payload.get("jobId") or "")
         if not job_id:
             raise ValueError("jobId is required")
-        sub_id = str(uuid.uuid4())
-        self._sink.register_subscription(sub_id, job_id)
-        return {"__sub__": sub_id}
+        return self._hub.open(topic=job_id)
 
-    def __sub_cancel__(self, sub_id: str) -> dict[str, Any]:
-        """Called by PywebviewLink when the JS async iterator is closed or aborted."""
-        self._sink.cancel_subscription(sub_id)
-        return {"cancelled": True}
+    def sub_cancel(self, sub_id: str) -> dict[str, Any]:
+        """Closes a subscription from JS (iterator return()/abort).
+
+        Public name — pywebview does not expose methods starting with an
+        underscore, so this must not be named like a dunder.
+        """
+        return self._hub.cancel(sub_id)
 
     # ---------- private ----------
 
@@ -308,22 +308,14 @@ class Bridge:
         }
 
     def push_file(self, path: str) -> None:
-        """Used by drag-and-drop: validates the file and pushes it to the UI."""
+        """Used by drag-and-drop: validates the file and pushes it to the UI via state."""
         try:
             info = self._file_info(Path(path))
         except ValueError as error:
-            self._push_js(f"window.__vttError && window.__vttError({_js_str(str(error))});")
+            self._sink.push_error(str(error))
             return
         self._current = info
-        self._push_js(f"window.__vttFile && window.__vttFile({_js_dumps(info)});")
-
-    def _push_js(self, script: str) -> None:
-        window = self._window
-        if window is None:
-            return
-        # The window may have closed or the page may still be loading
-        with contextlib.suppress(Exception):
-            window.evaluate_js(script)
+        self._sink.push_file(info)
 
 
 def _parent_of(path: object) -> Path:
@@ -343,15 +335,3 @@ def _first_path(result: Any) -> str | None:
             if item:
                 return str(item)
     return None
-
-
-def _js_dumps(values: Any) -> str:
-    return (
-        json.dumps(values, ensure_ascii=False)
-        .replace("\u2028", "\\u2028")
-        .replace("\u2029", "\\u2029")
-    )
-
-
-def _js_str(value: str) -> str:
-    return _js_dumps(value)

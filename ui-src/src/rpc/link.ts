@@ -2,32 +2,41 @@
  * PywebviewLink — generic oRPC ClientLink for window.pywebview.api.
  *
  * ── Regular (request/response) procedures ──────────────────────────────────
- * Calls window.pywebview.api[methodName](input) and returns the Promise.
+ * Awaits window.pywebview.api[methodName](input) and returns the result.
  * Python methods that accept no input should handle `payload=None`.
  *
  * ── Streaming (subscription) procedures ────────────────────────────────────
  * When the Python method returns { "__sub__": "<id>" } the link treats the
  * call as a subscription and returns an AsyncIteratorClass.
  *
- * Python pushes frames by calling the global dispatcher:
- *   window.__orpc_frame__("<id>", JSON.stringify(frame))
- *
+ * Frames arrive over pywebview's shared state channel (pywebview 6+):
+ * Python assigns window.state.orpc_frame = <dict>, which propagates to the
+ * pywebview.state proxy in JS and fires a "change" CustomEvent on it.
+ * Envelope shape:
+ *   { "id": "<sub_id>", "frame": <frame_object> }
  * Frame shapes:
  *   { event: "message", data: <any> }    — a yielded value
  *   { event: "error",   data: <string> } — an error (message string)
  *   { event: "close" }                   — normal stream completion
  *
  * JS-side cancellation:
- *   The iterator's return() calls window.pywebview.api.__sub_cancel__("<id>")
- *   so Python can stop producing frames. __sub_cancel__ is optional; if
- *   absent, frames for cancelled subscriptions are silently dropped.
+ *   The iterator's return() calls window.pywebview.api.sub_cancel("<id>")
+ *   so Python can stop producing frames. sub_cancel is optional; if absent,
+ *   frames for cancelled subscriptions are silently dropped. (The name must
+ *   not start with an underscore — pywebview does not expose such methods.)
+ *
+ * State keys other than the frame key are none of this link's business —
+ * apps subscribe to their own keys via ../pywebview-state, which stays
+ * domain-neutral. All window access uses the ambient Window.pywebview
+ * declaration from src/pywebview.d.ts.
  *
  * This module has no dependency on HTTP, SSE, or any application domain.
- * Any Python Bridge that follows the __sub__ / __orpc_frame__ protocol works.
  */
 
 import { AsyncIteratorClass } from "@orpc/client";
 import type { ClientContext, ClientLink, ClientOptions } from "@orpc/client";
+
+import { onStateChange } from "../pywebview-state";
 
 // ─── Subscription frame protocol ──────────────────────────────────────────────
 
@@ -39,39 +48,19 @@ type Frame =
 /** Discriminant returned by Python to signal a streaming procedure. */
 const SUB_KEY = "__sub__";
 
-/** Global JS function name that Python calls to push frames. */
-const FRAME_GLOBAL = "__orpc_frame__";
+/** State key carrying the frame envelope. Part of the link protocol. */
+const STATE_FRAME_KEY = "orpc_frame";
 
 /** Method name on pywebview.api used to cancel a subscription from JS. */
-const CANCEL_METHOD = "__sub_cancel__";
+const CANCEL_METHOD = "sub_cancel";
 
-// ─── Global frame dispatcher ───────────────────────────────────────────────────
-//
-// A single window.__orpc_frame__ function is installed the first time any
-// subscription is opened. It dispatches incoming frames to per-subscription
-// handlers by subscription ID. Using one global avoids naming collisions and
-// makes it trivial to audit all in-flight subscriptions.
+/** Convenience alias derived from the ambient declaration. */
+type PywebviewApi = NonNullable<Window["pywebview"]>["api"];
 
-type FrameHandler = (frame: Frame) => void;
-const _handlers = new Map<string, FrameHandler>();
-
-function ensureGlobalDispatcher(): void {
-  const w = window as unknown as Record<string, unknown>;
-  if (typeof w[FRAME_GLOBAL] === "function") return;
-
-  w[FRAME_GLOBAL] = (id: string, raw: string): void => {
-    const handler = _handlers.get(id);
-    if (!handler) return; // subscription already cancelled or never registered
-
-    let frame: Frame;
-    try {
-      frame = JSON.parse(raw) as Frame;
-    } catch {
-      handler({ event: "error", data: `Failed to parse frame JSON: ${raw}` });
-      return;
-    }
-    handler(frame);
-  };
+/** Envelope Python writes to state.orpc_frame for each pushed frame. */
+interface FrameEnvelope {
+  id?: string;
+  frame?: Frame;
 }
 
 // ─── Subscription builder ──────────────────────────────────────────────────────
@@ -79,10 +68,8 @@ function ensureGlobalDispatcher(): void {
 function buildSubscription(
   id: string,
   signal: AbortSignal | undefined,
-  api: Record<string, (...args: unknown[]) => Promise<unknown>>,
+  api: PywebviewApi,
 ): AsyncIteratorClass<unknown, unknown, unknown> {
-  ensureGlobalDispatcher();
-
   // Pending items for the iterator to consume.
   const queue: Array<IteratorResult<unknown, unknown>> = [];
   // Pending errors to throw on the next next() call.
@@ -97,8 +84,13 @@ function buildSubscription(
     notify = null;
   };
 
-  _handlers.set(id, (frame: Frame) => {
+  // Subscribe to the shared state channel; route envelopes for this sub_id.
+  const unsubscribe = onStateChange(STATE_FRAME_KEY, (value) => {
     if (closed) return;
+    const envelope = value as FrameEnvelope | null;
+    if (!envelope || envelope.id !== id || !envelope.frame) return;
+    const frame = envelope.frame;
+
     switch (frame.event) {
       case "message":
         queue.push({ done: false, value: frame.data });
@@ -119,17 +111,15 @@ function buildSubscription(
 
   /** Called once — on exhaustion, error, or external cancellation. */
   const cleanup = (): void => {
-    if (!_handlers.has(id)) return; // already cleaned up
-    _handlers.delete(id);
+    if (closed) return;
     closed = true;
+    unsubscribe();
     wake(); // unblock any suspended next() call
 
     // Tell Python to stop producing frames.
-    if (typeof api[CANCEL_METHOD] === "function") {
-      api[CANCEL_METHOD](id).catch(() => {
-        // ignore; best-effort cleanup
-      });
-    }
+    api[CANCEL_METHOD]?.(id).catch(() => {
+      // ignore; best-effort cleanup
+    });
   };
 
   // Honour AbortSignal (e.g. from React Query unmount).
@@ -138,14 +128,12 @@ function buildSubscription(
   return new AsyncIteratorClass(
     // next() — called sequentially by AsyncIteratorClass (never concurrent)
     async (): Promise<IteratorResult<unknown, unknown>> => {
-      // Drain buffered items / errors first.
       if (errors.length > 0) {
         closed = true;
         throw errors.shift();
       }
       if (queue.length > 0) return queue.shift()!;
 
-      // Wait for the next frame to arrive.
       while (queue.length === 0 && errors.length === 0 && !closed) {
         await new Promise<void>((resolve) => {
           notify = resolve;
@@ -158,7 +146,6 @@ function buildSubscription(
       }
       if (queue.length > 0) return queue.shift()!;
 
-      // Stream is closed and queue is empty.
       return { done: true, value: undefined };
     },
     // cleanup() — called by AsyncIteratorClass after done/error/return()
@@ -174,15 +161,9 @@ export class PywebviewLink implements ClientLink<ClientContext> {
     input: unknown,
     options: ClientOptions<ClientContext>,
   ): Promise<unknown> {
-    const w = window as unknown as {
-      pywebview?: {
-        api: Record<string, (...args: unknown[]) => Promise<unknown>>;
-      };
-    };
-
-    const api = w.pywebview?.api;
+    const api = window.pywebview?.api;
     if (!api) {
-      return new Error(
+      throw new Error(
         "pywebview is not ready — window.pywebview.api is not available yet.",
       );
     }
@@ -190,13 +171,13 @@ export class PywebviewLink implements ClientLink<ClientContext> {
     // Bridge methods are always top-level; use the last path segment.
     const methodName = path.at(-1);
     if (!methodName || typeof api[methodName] !== "function") {
-      return new Error(`pywebview.api has no method "${String(methodName)}".`);
+      throw new Error(`pywebview.api has no method "${String(methodName)}".`);
     }
 
     // Call the Python method. void procedures pass no argument.
-    const promise = input == null ? api[methodName]() : api[methodName](input);
+    const result =
+      input == null ? await api[methodName]() : await api[methodName](input);
 
-    const result = await promise;
     // Detect subscription descriptor: { "__sub__": "<id>" }
     if (
       result !== null &&
@@ -207,6 +188,7 @@ export class PywebviewLink implements ClientLink<ClientContext> {
       const id = (result as Record<string, unknown>)[SUB_KEY] as string;
       return buildSubscription(id, options.signal, api);
     }
+
     return result;
   }
 }

@@ -1,23 +1,19 @@
-"""Pushes job events to the UI during execution (Python → JS).
+"""App-level wiring between job events and the oRPC subscription protocol.
 
-Two delivery channels:
+This module knows the application's domain (jobs, events) but nothing about
+the transport: all protocol mechanics live in orpc_bridge.SubscriptionHub.
 
-1. __vttEvent  (legacy global callback)
-   Still fired for drag-and-drop file acceptance (__vttFile / __vttError)
-   and as a fallback for components that have not migrated to watch_job.
-
-2. __orpc_frame__  (subscription protocol used by PywebviewLink)
-   Called with (sub_id, json_frame) for every active watch_job subscription.
-   Frame shapes:
-     {"event": "message", "data": <event_dict>}
-     {"event": "close"}
-     {"event": "error",   "data": "<message>"}
+Mapping:
+    JobEvent.job_id becomes the subscription topic.
+    Each event dict is published as a "message" frame on that topic.
+    Terminal events (finished / failed / cancelled) close the topic so the
+    JS iterator ends naturally.
+    Drag-and-drop file/error pushes go through raw state keys (vtt_file /
+    vtt_error); the app UI subscribes to those keys itself.
 """
 
 from __future__ import annotations
 
-import contextlib
-import json
 import logging
 from typing import Any
 
@@ -25,68 +21,50 @@ from video_to_text.application.models import EventKind, JobEvent
 from video_to_text.application.ports import JobListener
 from video_to_text.domain.models import Segment
 
+from .orpc_bridge import SubscriptionHub, push_state
+
 logger = logging.getLogger(__name__)
+
+#: State keys for non-subscription pushes (drag-and-drop results).
+STATE_FILE_KEY = "vtt_file"
+STATE_ERROR_KEY = "vtt_error"
 
 
 class WebviewEventSink(JobListener):
-    """Calls a JS function in the window for each event. Safe if the window is closed."""
+    """Publishes job events through the subscription hub."""
 
-    def __init__(self) -> None:
-        self._window: Any = None
-        # sub_id → job_id mapping for active watch_job subscriptions
-        self._subscriptions: dict[str, str] = {}
+    def __init__(self, hub: SubscriptionHub) -> None:
+        self._hub = hub
 
-    def attach(self, window: Any) -> None:
-        self._window = window
+    # ── drag-and-drop pushes ──────────────────────────────────────────────────
 
-    def register_subscription(self, sub_id: str, job_id: str) -> None:
-        """Called by Bridge.watch_job() to associate a subscription with a job."""
-        self._subscriptions[sub_id] = job_id
+    def push_file(self, info: dict[str, Any]) -> None:
+        """Pushes a validated FileInfo dict to the UI via state."""
+        push_state(self._hub.window, STATE_FILE_KEY, info)
 
-    def cancel_subscription(self, sub_id: str) -> None:
-        """Called by Bridge.__sub_cancel__() when the JS iterator is closed."""
-        self._subscriptions.pop(sub_id, None)
+    def push_error(self, message: str) -> None:
+        """Pushes a validation error message to the UI via state."""
+        push_state(self._hub.window, STATE_ERROR_KEY, message)
+
+    # ── job events ────────────────────────────────────────────────────────────
 
     def on_event(self, event: JobEvent) -> None:
-        window = self._window
-        if window is None:
-            return
-        payload = _to_js(event)
+        topic = event.job_id
+        self._hub.publish(topic, _to_dict(event))
 
-        # Legacy global — kept for __vttFile / __vttError and any direct users.
-        self._eval(f"window.__vttEvent && window.__vttEvent({payload});")
-
-        # Subscription frames — push to every sub_id watching this job.
-        for sub_id, job_id in list(self._subscriptions.items()):
-            if job_id != event.job_id:
-                continue
-
-            terminal = event.kind in (
-                EventKind.FINISHED,
-                EventKind.FAILED,
-                EventKind.CANCELLED,
-            )
-            frame = json.dumps({"event": "message", "data": json.loads(payload)})
-            sub_id_js = json.dumps(sub_id)
-            frame_js = json.dumps(frame)
-            self._eval(f"window.__orpc_frame__ && window.__orpc_frame__({sub_id_js}, {frame_js});")
-            if terminal:
-                close_frame = json.dumps(json.dumps({"event": "close"}))
-                self._eval(
-                    f"window.__orpc_frame__ && window.__orpc_frame__({sub_id_js}, {close_frame});"
-                )
-                self._subscriptions.pop(sub_id, None)
-
-    def _eval(self, script: str) -> None:
-        window = self._window
-        if window is None:
-            return
-        # The window may have closed or the page may still be loading
-        with contextlib.suppress(Exception):
-            window.evaluate_js(script)
+        terminal = event.kind in (
+            EventKind.FINISHED,
+            EventKind.FAILED,
+            EventKind.CANCELLED,
+        )
+        if terminal:
+            self._hub.close(topic)
 
 
-def _to_js(event: JobEvent) -> str:
+# ── Event serialisation ───────────────────────────────────────────────────────
+
+
+def _to_dict(event: JobEvent) -> dict[str, Any]:
     data: dict[str, Any] = {
         "kind": str(event.kind),
         "jobId": event.job_id,
@@ -108,7 +86,7 @@ def _to_js(event: JobEvent) -> str:
         data["outputPath"] = event.output_path
     if event.error:
         data["error"] = event.error
-    return _js_safe(json.dumps(data, ensure_ascii=False))
+    return data
 
 
 def _segment(segment: Segment) -> dict[str, Any]:
@@ -119,8 +97,3 @@ def _segment(segment: Segment) -> dict[str, Any]:
         "text": segment.text,
         "timestamp": segment.timestamp,
     }
-
-
-def _js_safe(payload: str) -> str:
-    """Valid JSON as JS, with line-separator escaping that breaks strings in some engines."""
-    return payload.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")

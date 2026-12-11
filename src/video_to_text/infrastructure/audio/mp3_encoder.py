@@ -11,7 +11,10 @@ from video_to_text.domain.ports import ProgressSink
 
 from .ffmpeg import run_ffmpeg
 
-NO_FFMPEG_MESSAGE = "MP3 conversion requires ffmpeg. Choose WAV instead, or install ffmpeg (winget install Gyan.FFmpeg)."
+NO_FFMPEG_MESSAGE = (
+    "MP3 conversion requires ffmpeg. Choose WAV instead, "
+    "or install ffmpeg (winget install Gyan.FFmpeg)."
+)
 
 
 class FfmpegMp3Encoder:

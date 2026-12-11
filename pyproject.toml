@@ -4,7 +4,12 @@ version = "0.1.0"
 description = "تفريغ الفيديو والصوت إلى نص على الجهاز، بواجهة عربية"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["pywebview>=6.2.1", "faster-whisper>=1.2.1", "numpy>=2.5.5"]
+dependencies = [
+    "pywebview>=6.2.1",
+    "faster-whisper>=1.2.1",
+    "numpy>=2.5.5",
+    "pydantic>=2.14.4",
+]
 
 [dependency-groups]
 dev = ["pytest>=8.3", "ruff>=0.9", "ty>=1.4"]
