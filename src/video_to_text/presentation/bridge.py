@@ -1,4 +1,9 @@
-"""JS bridge: all calls from the UI pass through here; business logic stays in the inner layers."""
+"""JS bridge: all calls from the UI pass through here; business logic stays in the inner layers.
+
+Every public method validates its input and serialises its output through
+presentation/schemas.py, keeping the wire shape aligned with the TypeScript
+contract. Streaming subscriptions are delegated to the protocol hub.
+"""
 
 from __future__ import annotations
 
@@ -20,6 +25,23 @@ from video_to_text.domain.models import SUPPORTED_EXTENSIONS, AudioFormat
 from video_to_text.domain.ports import FileCopier, Mp3Encoder
 
 from .orpc_bridge import SubscriptionHub
+from .schemas import (
+    Bootstrap,
+    FileInfo,
+    FormatInfo,
+    ModeInfo,
+    ModelInfo,
+    OpenFolderInput,
+    SaveAudioCopyInput,
+    SavedPath,
+    SaveSettingsInput,
+    SaveTextInput,
+    Snapshot,
+    StartInput,
+    UsePathInput,
+    WatchJobInput,
+    validate_or_value_error,
+)
 
 FILE_TYPES = (
     "Video and audio files (" + ";".join(f"*{ext}" for ext in sorted(SUPPORTED_EXTENSIONS)) + ")",
@@ -58,10 +80,8 @@ class Bridge:
         self._default_model = default_model
         self._hub = hub  # protocol hub — powers watch_job / sub_cancel
         self._sink = sink  # app-level event sink — powers push_file / push_error
-        self._hub = hub  # protocol hub — powers watch_job / sub_cancel
-        self._sink = sink  # app-level event sink — powers push_file / push_error
         self._window: Any = None
-        self._current: dict[str, Any] | None = None
+        self._current: FileInfo | None = None
         self._last_output = ""
 
     def attach_window(self, window: Any) -> None:
@@ -70,35 +90,35 @@ class Bridge:
     # ---------- public API ----------
 
     def bootstrap(self) -> dict[str, Any]:
-        settings = self._settings_store.load()
         mp3_ready = self._encoder.available
-        return {
-            "models": self._models,
-            "defaultModel": self._default_model,
-            "settings": settings,
-            "supportedExtensions": sorted(SUPPORTED_EXTENSIONS),
-            "running": self._manager.is_running,
-            "modes": [
-                {"name": MODE_TRANSCRIBE, "label": "Transcribe"},
-                {"name": MODE_AUDIO, "label": "Audio only"},
+        payload = Bootstrap(
+            models=[ModelInfo.model_validate(entry) for entry in self._models],
+            default_model=self._default_model,
+            settings=self._settings_store.load(),
+            supported_extensions=sorted(SUPPORTED_EXTENSIONS),
+            running=self._manager.is_running,
+            modes=[
+                ModeInfo(name=MODE_TRANSCRIBE, label="Transcribe"),
+                ModeInfo(name=MODE_AUDIO, label="Audio only"),
             ],
-            "formats": [
-                {
-                    "name": str(AudioFormat.WAV),
-                    "label": "WAV — 16 kHz mono",
-                    "available": True,
-                    "note": "Compatible with any AI tool",
-                },
-                {
-                    "name": str(AudioFormat.MP3),
-                    "label": "MP3",
-                    "available": mp3_ready,
-                    "note": ""
+            formats=[
+                FormatInfo(
+                    name=str(AudioFormat.WAV),
+                    label="WAV — 16 kHz mono",
+                    available=True,
+                    note="Compatible with any AI tool",
+                ),
+                FormatInfo(
+                    name=str(AudioFormat.MP3),
+                    label="MP3",
+                    available=mp3_ready,
+                    note=""
                     if mp3_ready
                     else "Requires ffmpeg (winget install Gyan.FFmpeg); WAV is used without it",
-                },
+                ),
             ],
-        }
+        )
+        return payload.model_dump(by_alias=True)
 
     def choose_file(self) -> dict[str, Any]:
         window = self._window
@@ -112,26 +132,23 @@ class Bridge:
             return {"cancelled": True}
         info = self._file_info(Path(path))
         self._current = info
-        return info
+        return info.model_dump(by_alias=True)
 
     def use_path(self, path: str) -> dict[str, Any]:
         """Path arriving from drag-and-drop or from outside the UI."""
-        info = self._file_info(Path(path))
+        request = validate_or_value_error(UsePathInput, {"path": path})
+        info = self._file_info(Path(request.path))
         self._current = info
-        return info
+        return info.model_dump(by_alias=True)
 
     def start(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        payload = payload or {}
-        raw_path = str(payload.get("path") or "").strip()
-        if not raw_path:
-            raise ValueError("Choose a video or audio file first")
+        request = validate_or_value_error(StartInput, payload)
         if self._manager.is_running:
             raise ValueError("A job is already running")
-        source = Path(raw_path)
-        mode = str(payload.get("mode") or MODE_TRANSCRIBE)
-        if mode == MODE_AUDIO:
-            return self._start_audio(source, payload)
-        return self._start_transcribe(source, payload)
+        source = Path(request.path)
+        if request.mode == MODE_AUDIO:
+            return self._start_audio(source, request)
+        return self._start_transcribe(source, request)
 
     def cancel(self) -> dict[str, Any]:
         self._manager.cancel()
@@ -139,27 +156,28 @@ class Bridge:
 
     def snapshot(self) -> dict[str, Any]:
         state = self._manager.snapshot()
-        return {
-            "jobId": state.job_id,
-            "running": state.running,
-            "stage": str(state.stage),
-            "percent": round(state.percent, 1),
-            "message": state.message,
-            "language": state.language,
-            "segmentCount": state.segment_count,
-            "duration": round(state.duration, 1),
-            "elapsed": state.elapsed,
-            "error": state.error,
-            "outputPath": state.output_path,
-        }
+        payload = Snapshot(
+            job_id=state.job_id,
+            running=state.running,
+            stage=str(state.stage),
+            percent=round(state.percent, 1),
+            message=state.message,
+            language=state.language or "",
+            segment_count=state.segment_count,
+            duration=round(state.duration, 1),
+            elapsed=state.elapsed,
+            error=state.error,
+            output_path=state.output_path,
+        )
+        return payload.model_dump(by_alias=True)
 
     def save_text(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        payload = payload or {}
+        request = validate_or_value_error(SaveTextInput, payload)
         transcript = self._manager.transcript
-        timestamps = bool(payload.get("timestamps"))
-        target = payload.get("path")
+        target = request.path
         if not target:
-            source = payload.get("source") or (self._current or {}).get("path") or "transcript"
+            source = request.source or (self._current.path if self._current else None)
+            source = source or "transcript"
             chosen = self._ask_save_path(
                 suggested_text_filename(Path(str(source))),
                 TEXT_FILE_TYPES,
@@ -168,13 +186,13 @@ class Bridge:
             if chosen is None:
                 return {"cancelled": True}
             target = chosen
-        saved = self._saver.save(transcript, Path(str(target)), timestamps=timestamps)
-        return {"path": str(saved)}
+        saved = self._saver.save(transcript, Path(str(target)), timestamps=request.timestamps)
+        return SavedPath(path=str(saved)).model_dump(by_alias=True)
 
     def save_audio_copy(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         """Saves a copy of the audio file to a user-chosen location."""
-        payload = payload or {}
-        source_path = str(payload.get("path") or self._last_output or "")
+        request = validate_or_value_error(SaveAudioCopyInput, payload)
+        source_path = request.path or self._last_output or ""
         if not source_path:
             raise ValueError("No audio file has been saved yet")
         source = Path(source_path)
@@ -186,15 +204,17 @@ class Bridge:
         if chosen is None:
             return {"cancelled": True}
         copied = self._copier.copy(source, Path(chosen))
-        return {"path": str(copied)}
+        return SavedPath(path=str(copied)).model_dump(by_alias=True)
 
     def save_settings(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        values = dict(payload or {})
+        request = validate_or_value_error(SaveSettingsInput, payload)
+        values = request.model_dump(exclude_none=True)
         self._settings_store.save(values)
         return {"saved": True, "settings": self._settings_store.load()}
 
     def open_folder(self, path: str) -> dict[str, Any]:
-        target = Path(path)
+        request = validate_or_value_error(OpenFolderInput, {"path": path})
+        target = Path(request.path)
         folder = target if target.is_dir() else target.parent
         if not folder.exists():
             raise ValueError("Path does not exist")
@@ -212,11 +232,8 @@ class Bridge:
         into an AsyncIterator. The hub publishes every JobEvent whose job_id
         matches the requested one; the stream closes when the job terminates.
         """
-        payload = payload or {}
-        job_id = str(payload.get("jobId") or "")
-        if not job_id:
-            raise ValueError("jobId is required")
-        return self._hub.open(topic=job_id)
+        request = validate_or_value_error(WatchJobInput, payload)
+        return self._hub.open(topic=request.job_id)
 
     def sub_cancel(self, sub_id: str) -> dict[str, Any]:
         """Closes a subscription from JS (iterator return()/abort).
@@ -228,29 +245,28 @@ class Bridge:
 
     # ---------- private ----------
 
-    def _start_transcribe(self, source: Path, payload: dict[str, Any]) -> dict[str, Any]:
-        language = payload.get("language") or "auto"
-        request = TranscribeRequest(
+    def _start_transcribe(self, source: Path, request: StartInput) -> dict[str, Any]:
+        language = request.language or "auto"
+        transcribe_request = TranscribeRequest(
             source=source,
-            model_size=str(payload.get("model_size") or self._default_model),
-            language=None if language == "auto" else str(language),
+            model_size=request.model_size or self._default_model,
+            language=None if language == "auto" else language,
         )
         use_case = self._transcribe_use_case
 
         def runner(token: Any, listener: JobListener, job_id: str) -> None:
-            use_case.run(request, token, listener, job_id)
+            use_case.run(transcribe_request, token, listener, job_id)
 
         self._last_output = ""
         return {"jobId": self._manager.start(runner), "mode": MODE_TRANSCRIBE}
 
-    def _start_audio(self, source: Path, payload: dict[str, Any]) -> dict[str, Any]:
+    def _start_audio(self, source: Path, request: StartInput) -> dict[str, Any]:
         try:
-            audio_format = AudioFormat(str(payload.get("format") or AudioFormat.WAV))
+            audio_format = AudioFormat(request.format or AudioFormat.WAV)
         except ValueError as error:
             raise ValueError("Unknown audio format") from error
-        target_raw = payload.get("target")
-        if target_raw:
-            target = Path(str(target_raw))
+        if request.target:
+            target = Path(request.target)
         else:
             suggested = f"{source.stem}{audio_format.extension}"
             chosen = self._ask_save_path(
@@ -267,11 +283,11 @@ class Bridge:
         if target.suffix.lower() != audio_format.extension:
             target = target.with_suffix(audio_format.extension)
 
-        request = ExportAudioRequest(source=source, target=target, audio_format=audio_format)
+        export_request = ExportAudioRequest(source=source, target=target, audio_format=audio_format)
         use_case = self._export_use_case
 
         def runner(token: Any, listener: JobListener, job_id: str) -> None:
-            use_case.run(request, token, listener, job_id)
+            use_case.run(export_request, token, listener, job_id)
 
         self._last_output = str(target)
         return {
@@ -294,18 +310,16 @@ class Bridge:
         )
         return _first_path(result)
 
-    def _file_info(self, path: Path) -> dict[str, Any]:
+    def _file_info(self, path: Path) -> FileInfo:
         if not path.exists() or not path.is_file():
             raise ValueError("File not found")
         if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
             raise ValueError(f"Unsupported format: {path.suffix or '(no extension)'}")
-        size = path.stat().st_size
-        return {
-            "path": str(path),
-            "name": path.name,
-            "sizeMb": round(size / (1024 * 1024), 2),
-            "cancelled": False,
-        }
+        return FileInfo(
+            path=str(path),
+            name=path.name,
+            size_mb=round(path.stat().st_size / (1024 * 1024), 2),
+        )
 
     def push_file(self, path: str) -> None:
         """Used by drag-and-drop: validates the file and pushes it to the UI via state."""

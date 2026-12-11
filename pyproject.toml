@@ -1,7 +1,7 @@
 [project]
 name = "video-to-text"
 version = "0.1.0"
-description = "تفريغ الفيديو والصوت إلى نص على الجهاز، بواجهة عربية"
+description = "Local video/audio transcription desktop app with a React UI"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
