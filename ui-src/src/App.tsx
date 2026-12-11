@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import "./App.css";
 import { orpc } from "./rpc";
+import { onStateChange, readState } from "./pywebview-state";
 import { initial, reduce, renderBody } from "./store";
-import type { Action, FileInfo, Mode, Segment } from "./store";
+import type { FileInfo, Mode } from "./store";
+
+/** App-owned state keys for drag-and-drop pushes from Python. */
+const STATE_FILE_KEY = "vtt_file";
+const STATE_ERROR_KEY = "vtt_error";
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
@@ -53,18 +58,29 @@ export default function App() {
   const textBoxRef = useRef<HTMLPreElement>(null);
   const watchAbortRef = useRef<AbortController | null>(null);
 
-  // ── drag-and-drop push globals ─────────────────────────────────────────────
+  // ── app-owned state subscriptions (drag-and-drop pushes) ───────────────────
+  // Python writes window.state.vtt_file / .vtt_error; we subscribe to our own
+  // keys through the generic state module — the rpc link stays domain-neutral.
+  // Values may already exist (state survives reloads), so drain them once.
   useEffect(() => {
-    const w = window as unknown as Record<string, unknown>;
-    w.__vttFile = (info: FileInfo) => {
-      if (info) dispatch({ type: "SET_FILE", file: info });
+    const applyFile = (value: unknown) => {
+      const file = value as FileInfo | null;
+      if (file) dispatch({ type: "SET_FILE", file });
     };
-    w.__vttError = (message: string) => {
-      dispatch({ type: "JOB_FAILED", error: message || "Invalid file" });
+    const applyError = (value: unknown) => {
+      dispatch({ type: "JOB_FAILED", error: String(value || "Invalid file") });
     };
+
+    const unsubscribeFile = onStateChange(STATE_FILE_KEY, applyFile);
+    const unsubscribeError = onStateChange(STATE_ERROR_KEY, applyError);
+
+    applyFile(readState(STATE_FILE_KEY));
+    const initialError = readState(STATE_ERROR_KEY);
+    if (initialError != null) applyError(initialError);
+
     return () => {
-      delete w.__vttFile;
-      delete w.__vttError;
+      unsubscribeFile();
+      unsubscribeError();
     };
   }, []);
 

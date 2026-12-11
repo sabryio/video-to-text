@@ -7,8 +7,8 @@
  *   3. `contract` export that assembles them.
  *
  * The transport (PywebviewLink) and the ready-to-use `orpc` client live in
- * index.ts. Push-direction globals (__vttEvent / __vttFile / __vttError) are
- * not RPC procedures; they are handled directly in App.tsx.
+ * index.ts. Push-direction state keys (vtt_file / vtt_error) are not RPC
+ * procedures; App.tsx subscribes to them through the generic state module.
  */
 
 import { asyncIteratorObject, oc } from "@orpc/contract";
@@ -112,7 +112,7 @@ const use_path = oc.input(z.object({ path: z.string() })).output(FileInfo);
  * dialog; returns { cancelled: true } if the user dismisses it.
  *
  * On success the job runs on a background thread; progress arrives via the
- * __vttEvent push global rather than through this return value.
+ * watch_job stream rather than through this return value.
  */
 const start = oc
   .input(
@@ -155,7 +155,7 @@ const cancel = oc
 
 /**
  * Returns a point-in-time snapshot of the running job's state.
- * Used by the 1.2 s polling fallback; push events via __vttEvent are the
+ * Used only for elapsed wall-clock time; watch_job stream events are the
  * primary update path and take precedence over snapshot values.
  */
 const snapshot = oc.input(z.void()).output(
@@ -335,11 +335,11 @@ const JobEvent = z.discriminatedUnion("kind", [
  *
  * Implementation:
  *   Python bridge returns { "__sub__": "<id>" } which PywebviewLink detects
- *   and converts to an AsyncIteratorClass backed by window.__orpc_frame__.
- *   Python pushes each JobEvent by calling:
- *     window.__orpc_frame__("<id>", JSON.stringify({ event: "message", data: <event> }))
- *   and signals completion with:
- *     window.__orpc_frame__("<id>", JSON.stringify({ event: "close" }))
+ *   and converts to an AsyncIteratorClass. Python publishes frames by
+ *   assigning window.state.orpc_frame = { id, frame } (shared state channel);
+ *   each assignment propagates to pywebview.state in JS and routes to the
+ *   iterator that owns the id. A terminal frame ({ event: "close" }) ends
+ *   the stream, and cancel()/iterator.return() triggers api.sub_cancel(id).
  *
  * Usage:
  *   const result = await orpc.start({ path, mode, ... });

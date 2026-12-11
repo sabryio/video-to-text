@@ -28,15 +28,17 @@ from video_to_text.infrastructure.transcription.faster_whisper_engine import (
 
 from .bridge import Bridge
 from .event_push import WebviewEventSink
+from .orpc_bridge import SubscriptionHub
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 TITLE = "Video & Audio to Text"
 
 
-def build_bridge() -> tuple[Bridge, WebviewEventSink]:
+def build_bridge() -> tuple[Bridge, WebviewEventSink, SubscriptionHub]:
     """Wires all layers into a single bridge."""
     store = JsonSettingsStore()
-    sink = WebviewEventSink()
+    hub = SubscriptionHub()
+    sink = WebviewEventSink(hub)
     extractor = FallbackAudioExtractor([FfmpegAudioExtractor(), PyAvAudioExtractor()])
     encoder = FfmpegMp3Encoder()
     copier = ShutilFileCopier()
@@ -65,14 +67,15 @@ def build_bridge() -> tuple[Bridge, WebviewEventSink]:
         copier=copier,
         models=models,
         default_model=DEFAULT_MODEL,
+        hub=hub,
         sink=sink,
     )
-    return bridge, sink
+    return bridge, sink, hub
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    bridge, sink = build_bridge()
+    bridge, _sink, hub = build_bridge()
     window = webview.create_window(
         title=TITLE,
         url=str(UI_DIR / "index.html"),
@@ -86,7 +89,7 @@ def main() -> None:
     if window is None:
         raise SystemExit("Failed to create window")
     bridge.attach_window(window)
-    sink.attach(window)
+    hub.attach(window)
     window.events.loaded += _wire_drop(window, bridge)
     webview.start(debug=False, private_mode=False)
 
