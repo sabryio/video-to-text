@@ -8,13 +8,13 @@ Zod discriminated union on "kind".
 Everything here is presentation-layer only: domain and application layers
 keep their own dataclasses and stay pydantic-free.
 
-The reusable protocol module (orpc_bridge.py) intentionally does NOT import
+The reusable protocol package (orpc_bridge) intentionally does NOT import
 this file — schemas belong to each app's bridge, not to the transport.
 """
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeVar
+from typing import Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -30,7 +30,7 @@ class Wire(BaseModel):
 TWire = TypeVar("TWire", bound=Wire)
 
 
-def validate_or_value_error(model: type[TWire], payload: Any) -> TWire:
+def validate_or_value_error(model: type[TWire], payload: object) -> TWire:
     """Validates payload against a schema, raising bridge-level ValueError.
 
     Pydantic's ValidationError is multi-line and English-verbose; the UI shows
@@ -109,7 +109,7 @@ class ModeInfo(Wire):
 class Bootstrap(Wire):
     models: list[ModelInfo]
     default_model: str = Field(alias="defaultModel")
-    settings: dict[str, Any]
+    settings: dict[str, object]
     supported_extensions: list[str] = Field(alias="supportedExtensions")
     running: bool
     modes: list[ModeInfo]

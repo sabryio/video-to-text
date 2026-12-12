@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import webview
 from webview.dom import DOMEventHandler
 
+from orpc_bridge import SubscriptionHub
 from video_to_text.application.extract_audio import ExtractAudioUseCase
 from video_to_text.application.job_manager import JobManager
 from video_to_text.application.save_text import SaveTextUseCase
@@ -28,7 +29,6 @@ from video_to_text.infrastructure.transcription.faster_whisper_engine import (
 
 from .bridge import Bridge
 from .event_push import WebviewEventSink
-from .orpc_bridge import SubscriptionHub
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 TITLE = "Video & Audio to Text"
@@ -54,7 +54,7 @@ def build_bridge() -> tuple[Bridge, WebviewEventSink, SubscriptionHub]:
         workspace_factory=TempDirWorkspace,
     )
     manager = JobManager(sink)
-    models = [
+    models: list[dict[str, object]] = [
         {"name": name, "sizeMb": size, "hint": hint} for name, (size, hint) in MODEL_CATALOG.items()
     ]
     bridge = Bridge(
@@ -75,7 +75,7 @@ def build_bridge() -> tuple[Bridge, WebviewEventSink, SubscriptionHub]:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    bridge, _sink, hub = build_bridge()
+    bridge, _sink, _hub = build_bridge()
     window = webview.create_window(
         title=TITLE,
         url=str(UI_DIR / "index.html"),
@@ -88,13 +88,14 @@ def main() -> None:
     )
     if window is None:
         raise SystemExit("Failed to create window")
+    # Attaches the window to the bridge and, through it, to the subscription
+    # hub: Bridge.attach_window comes from orpc_bridge and pushes frames.
     bridge.attach_window(window)
-    hub.attach(window)
     window.events.loaded += _wire_drop(window, bridge)
     webview.start(debug=False, private_mode=False)
 
 
-def _wire_drop(window: Any, bridge: Bridge) -> Any:
+def _wire_drop(window: webview.Window, bridge: Bridge) -> Callable[[], None]:
     """Wires drag-and-drop via pywebview's DOM API (delivers the real file path)."""
 
     def wire() -> None:
@@ -103,12 +104,21 @@ def _wire_drop(window: Any, bridge: Bridge) -> Any:
             if element is None:
                 return
 
-            def on_drop(event: dict[str, Any]) -> None:
-                files = (event.get("dataTransfer") or {}).get("files") or []
+            def on_drop(event: dict[str, object]) -> None:
+                # The drop event is the page's DataTransfer as plain JSON, so
+                # every hop is narrowed rather than assumed.
+                transfer = event.get("dataTransfer")
+                if not isinstance(transfer, dict):
+                    return
+                files = transfer.get("files")
+                if not isinstance(files, list):
+                    return
                 for item in files:
+                    if not isinstance(item, dict):
+                        continue
                     path = item.get("pywebviewFullPath")
-                    if path:
-                        bridge.push_file(str(path))
+                    if isinstance(path, str) and path:
+                        bridge.push_file(path)
                         return
 
             element.on("drop", DOMEventHandler(on_drop, prevent_default=True))

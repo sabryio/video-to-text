@@ -1,7 +1,7 @@
 """App-level wiring between job events and the oRPC subscription protocol.
 
 This module knows the application's domain (jobs, events) but nothing about
-the transport: all protocol mechanics live in orpc_bridge.SubscriptionHub,
+the transport: all protocol mechanics live in ``orpc_bridge.SubscriptionHub``,
 and all wire serialisation lives in schemas.py.
 
 Mapping:
@@ -16,15 +16,19 @@ Mapping:
 from __future__ import annotations
 
 import logging
-from typing import Any
 
+from pydantic import BaseModel
+
+from orpc_bridge import SubscriptionHub
 from video_to_text.application.models import EventKind, JobEvent
 from video_to_text.application.ports import JobListener
+from video_to_text.domain.models import Segment as DomainSegment
+from video_to_text.domain.models import Transcript as DomainTranscript
 
-from .orpc_bridge import SubscriptionHub, push_state
 from .schemas import (
     CancelledEvent,
     FailedEvent,
+    FileInfo,
     FinishedEvent,
     JobEventPayload,
     Segment,
@@ -48,13 +52,13 @@ class WebviewEventSink(JobListener):
 
     # ── drag-and-drop pushes ──────────────────────────────────────────────────
 
-    def push_file(self, info: Any) -> None:
+    def push_file(self, info: FileInfo) -> None:
         """Pushes a validated FileInfo model to the UI via state."""
-        push_state(self._hub.window, STATE_FILE_KEY, _dump(info))
+        self._hub.push(STATE_FILE_KEY, _dump(info))
 
     def push_error(self, message: str) -> None:
         """Pushes a validation error message to the UI via state."""
-        push_state(self._hub.window, STATE_ERROR_KEY, message)
+        self._hub.push(STATE_ERROR_KEY, message)
 
     # ── job events ────────────────────────────────────────────────────────────
 
@@ -98,7 +102,7 @@ def _to_payload(event: JobEvent) -> JobEventPayload:
     )
 
 
-def _segment(segment: Any) -> Segment:
+def _segment(segment: DomainSegment) -> Segment:
     return Segment(
         index=segment.index,
         start=round(segment.start, 2),
@@ -108,7 +112,7 @@ def _segment(segment: Any) -> Segment:
     )
 
 
-def _transcript(transcript: Any) -> Transcript:
+def _transcript(transcript: DomainTranscript) -> Transcript:
     return Transcript(
         text=transcript.as_text(),
         language=transcript.language or "",
@@ -117,6 +121,6 @@ def _transcript(transcript: Any) -> Transcript:
     )
 
 
-def _dump(model: Any) -> dict[str, Any]:
+def _dump(model: BaseModel) -> dict[str, object]:
     """Serialises a schema model with camelCase aliases, omitting absent fields."""
     return model.model_dump(by_alias=True, exclude_none=True)

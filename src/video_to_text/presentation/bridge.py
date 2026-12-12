@@ -2,18 +2,26 @@
 
 Every public method validates its input and serialises its output through
 presentation/schemas.py, keeping the wire shape aligned with the TypeScript
-contract. Streaming subscriptions are delegated to the protocol hub.
+contract. The transport itself (subscriptions, the readiness handshake,
+cancellation, state pushes) lives in the reusable ``orpc_bridge`` package, so
+this class subclasses ``orpc_bridge.Bridge`` and only adds the app's own
+procedures: ``sub_ready``, ``sub_cancel``, ``attach_window`` and ``push`` come
+from the transport and are not repeated here.
 """
 
 from __future__ import annotations
 
 import os
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Protocol, cast
 
 import webview
 
+from orpc_bridge import Bridge as OrpcBridge
+from orpc_bridge import Descriptor, StateChannel, SubscriptionHub
+from video_to_text.application.cancellation import CancellationToken
 from video_to_text.application.extract_audio import ExtractAudioUseCase
 from video_to_text.application.job_manager import JobManager
 from video_to_text.application.models import ExportAudioRequest, TranscribeRequest
@@ -24,7 +32,7 @@ from video_to_text.application.use_case import TranscribeUseCase
 from video_to_text.domain.models import SUPPORTED_EXTENSIONS, AudioFormat
 from video_to_text.domain.ports import FileCopier, Mp3Encoder
 
-from .orpc_bridge import SubscriptionHub
+from .event_push import WebviewEventSink
 from .schemas import (
     Bootstrap,
     FileInfo,
@@ -52,7 +60,29 @@ MODE_TRANSCRIBE = "transcribe"
 MODE_AUDIO = "audio"
 
 
-class Bridge:
+class Window(Protocol):
+    """The slice of a pywebview window this bridge drives.
+
+    ``state`` is what the transport hub writes frames to; the dialog methods are
+    the only other window features used here. Naming them keeps the bridge free
+    of pywebview's concrete ``Window`` type and lets a stand-in window be
+    attached in tests.
+    """
+
+    @property
+    def state(self) -> object: ...
+
+    def create_file_dialog(
+        self,
+        dialog_type: int = 10,
+        directory: str = "",
+        allow_multiple: bool = False,
+        save_filename: str = "",
+        file_types: Sequence[str] = (),
+    ) -> Sequence[str] | None: ...
+
+
+class Bridge(OrpcBridge):
     """The public interface exposed to JS as pywebview.api."""
 
     def __init__(
@@ -64,11 +94,12 @@ class Bridge:
         export_use_case: ExtractAudioUseCase,
         encoder: Mp3Encoder,
         copier: FileCopier,
-        models: list[dict[str, Any]],
+        models: list[dict[str, object]],
         default_model: str,
         hub: SubscriptionHub,
-        sink: Any,
+        sink: WebviewEventSink,
     ) -> None:
+        super().__init__(hub)
         self._manager = manager
         self._settings_store = settings_store
         self._saver = saver
@@ -78,18 +109,26 @@ class Bridge:
         self._copier = copier
         self._models = models
         self._default_model = default_model
-        self._hub = hub  # protocol hub — powers watch_job / sub_cancel
         self._sink = sink  # app-level event sink — powers push_file / push_error
-        self._window: Any = None
+        self._window: Window | None = None
         self._current: FileInfo | None = None
         self._last_output = ""
 
-    def attach_window(self, window: Any) -> None:
-        self._window = window
+    def attach_window(self, window: StateChannel) -> None:
+        """Stores the main window and lets the hub push frames to it.
+
+        Call once after ``webview.create_window(js_api=self)``. The parameter
+        keeps the hub's narrower contract (it only writes to ``window.state``),
+        so a stand-in window can be attached in tests; the cast names what a
+        real caller always passes: pywebview's ``Window``, which also has
+        ``create_file_dialog`` for the native dialogs.
+        """
+        self._window = cast("Window", window)
+        super().attach_window(window)
 
     # ---------- public API ----------
 
-    def bootstrap(self) -> dict[str, Any]:
+    def bootstrap(self) -> dict[str, object]:
         mp3_ready = self._encoder.available
         payload = Bootstrap(
             models=[ModelInfo.model_validate(entry) for entry in self._models],
@@ -120,7 +159,7 @@ class Bridge:
         )
         return payload.model_dump(by_alias=True)
 
-    def choose_file(self) -> dict[str, Any]:
+    def choose_file(self) -> dict[str, object]:
         window = self._window
         if window is None:
             return {"cancelled": True}
@@ -134,14 +173,14 @@ class Bridge:
         self._current = info
         return info.model_dump(by_alias=True)
 
-    def use_path(self, path: str) -> dict[str, Any]:
+    def use_path(self, path: str) -> dict[str, object]:
         """Path arriving from drag-and-drop or from outside the UI."""
         request = validate_or_value_error(UsePathInput, {"path": path})
         info = self._file_info(Path(request.path))
         self._current = info
         return info.model_dump(by_alias=True)
 
-    def start(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    def start(self, payload: dict[str, object] | None = None) -> dict[str, object]:
         request = validate_or_value_error(StartInput, payload)
         if self._manager.is_running:
             raise ValueError("A job is already running")
@@ -150,11 +189,11 @@ class Bridge:
             return self._start_audio(source, request)
         return self._start_transcribe(source, request)
 
-    def cancel(self) -> dict[str, Any]:
+    def cancel(self) -> dict[str, object]:
         self._manager.cancel()
         return {"cancelling": True}
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self) -> dict[str, object]:
         state = self._manager.snapshot()
         payload = Snapshot(
             job_id=state.job_id,
@@ -171,7 +210,7 @@ class Bridge:
         )
         return payload.model_dump(by_alias=True)
 
-    def save_text(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    def save_text(self, payload: dict[str, object] | None = None) -> dict[str, object]:
         request = validate_or_value_error(SaveTextInput, payload)
         transcript = self._manager.transcript
         target = request.path
@@ -189,7 +228,7 @@ class Bridge:
         saved = self._saver.save(transcript, Path(str(target)), timestamps=request.timestamps)
         return SavedPath(path=str(saved)).model_dump(by_alias=True)
 
-    def save_audio_copy(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    def save_audio_copy(self, payload: dict[str, object] | None = None) -> dict[str, object]:
         """Saves a copy of the audio file to a user-chosen location."""
         request = validate_or_value_error(SaveAudioCopyInput, payload)
         source_path = request.path or self._last_output or ""
@@ -206,13 +245,13 @@ class Bridge:
         copied = self._copier.copy(source, Path(chosen))
         return SavedPath(path=str(copied)).model_dump(by_alias=True)
 
-    def save_settings(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    def save_settings(self, payload: dict[str, object] | None = None) -> dict[str, object]:
         request = validate_or_value_error(SaveSettingsInput, payload)
         values = request.model_dump(exclude_none=True)
         self._settings_store.save(values)
         return {"saved": True, "settings": self._settings_store.load()}
 
-    def open_folder(self, path: str) -> dict[str, Any]:
+    def open_folder(self, path: str) -> dict[str, object]:
         request = validate_or_value_error(OpenFolderInput, {"path": path})
         target = Path(request.path)
         folder = target if target.is_dir() else target.parent
@@ -225,27 +264,21 @@ class Bridge:
             subprocess.Popen(["xdg-open", str(folder)])
         return {"opened": str(folder)}
 
-    def watch_job(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    def watch_job(self, payload: dict[str, object] | None = None) -> Descriptor:
         """Opens a streaming subscription for a job's real-time events.
 
-        Returns the subscription descriptor, which PywebviewLink converts
-        into an AsyncIterator. The hub publishes every JobEvent whose job_id
-        matches the requested one; the stream closes when the job terminates.
+        Returns the subscription descriptor (``{"$orpc": "subscription",
+        "id": <sub_id>}``), which PywebviewLink converts into an AsyncIterator.
+        The hub publishes every JobEvent whose job_id matches the requested one
+        as a frame on that subscription's topic, and closes the topic when the
+        job terminates.
         """
         request = validate_or_value_error(WatchJobInput, payload)
-        return self._hub.open(topic=request.job_id)
-
-    def sub_cancel(self, sub_id: str) -> dict[str, Any]:
-        """Closes a subscription from JS (iterator return()/abort).
-
-        Public name — pywebview does not expose methods starting with an
-        underscore, so this must not be named like a dunder.
-        """
-        return self._hub.cancel(sub_id)
+        return self.hub.open(topic=request.job_id)
 
     # ---------- private ----------
 
-    def _start_transcribe(self, source: Path, request: StartInput) -> dict[str, Any]:
+    def _start_transcribe(self, source: Path, request: StartInput) -> dict[str, object]:
         language = request.language or "auto"
         transcribe_request = TranscribeRequest(
             source=source,
@@ -254,13 +287,13 @@ class Bridge:
         )
         use_case = self._transcribe_use_case
 
-        def runner(token: Any, listener: JobListener, job_id: str) -> None:
+        def runner(token: CancellationToken, listener: JobListener, job_id: str) -> None:
             use_case.run(transcribe_request, token, listener, job_id)
 
         self._last_output = ""
         return {"jobId": self._manager.start(runner), "mode": MODE_TRANSCRIBE}
 
-    def _start_audio(self, source: Path, request: StartInput) -> dict[str, Any]:
+    def _start_audio(self, source: Path, request: StartInput) -> dict[str, object]:
         try:
             audio_format = AudioFormat(request.format or AudioFormat.WAV)
         except ValueError as error:
@@ -286,7 +319,7 @@ class Bridge:
         export_request = ExportAudioRequest(source=source, target=target, audio_format=audio_format)
         use_case = self._export_use_case
 
-        def runner(token: Any, listener: JobListener, job_id: str) -> None:
+        def runner(token: CancellationToken, listener: JobListener, job_id: str) -> None:
             use_case.run(export_request, token, listener, job_id)
 
         self._last_output = str(target)
@@ -339,13 +372,17 @@ def _parent_of(path: object) -> Path:
         return Path.home()
 
 
-def _first_path(result: Any) -> str | None:
-    if result is None:
-        return None
+def _first_path(result: object) -> str | None:
+    """First path from a dialog result, which pywebview returns as a sequence.
+
+    A bare string is accepted too: pywebview's backends have not always agreed
+    on the shape, and treating one as a sequence would return its first
+    character.
+    """
     if isinstance(result, str):
         return result or None
-    if isinstance(result, (list, tuple)):
+    if isinstance(result, Sequence):
         for item in result:
-            if item:
-                return str(item)
+            if isinstance(item, str) and item:
+                return item
     return None
