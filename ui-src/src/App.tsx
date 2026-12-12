@@ -1,9 +1,27 @@
-import { useCallback, useEffect, useReducer, useRef } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import "./App.css";
 import { orpc } from "./rpc";
 import { onStateChange, readState } from "./pywebview-state";
-import { initial, reduce, renderBody } from "./store";
+import { initial, reduce, renderBody, STAGE_LABEL } from "./store";
 import type { FileInfo, Mode } from "./store";
+import {
+  AppMarkIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ClockIcon,
+  CopyIcon,
+  DeleteIcon,
+  DismissIcon,
+  FileIcon,
+  FolderIcon,
+  PlayIcon,
+  SaveIcon,
+  SlidersIcon,
+  TextIcon,
+  VideoIcon,
+  WarningIcon,
+  WaveIcon,
+} from "./ui/icons";
 
 /** App-owned state keys for drag-and-drop pushes from Python. */
 const STATE_FILE_KEY = "vtt_file";
@@ -13,11 +31,13 @@ const STATE_ERROR_KEY = "vtt_error";
 
 function ModeTab({
   label,
+  icon,
   active,
   disabled,
   onClick,
 }: {
   label: string;
+  icon: React.ReactNode;
   active: boolean;
   disabled: boolean;
   onClick: () => void;
@@ -25,28 +45,30 @@ function ModeTab({
   return (
     <button
       type="button"
+      role="tab"
+      aria-selected={active}
       disabled={disabled}
       onClick={onClick}
-      className={[
-        "px-5 py-2 rounded-[9px] text-sm font-medium transition-colors cursor-pointer border-0",
-        active
-          ? "bg-[#1c2230] text-[#e8edf5] font-bold shadow-[inset_0_0_0_1px_#33405a]"
-          : "bg-transparent text-[#93a0b4] hover:text-[#e8edf5]",
-        disabled ? "opacity-50 cursor-default" : "",
-      ].join(" ")}
+      className={
+        active ? "segmented__item segmented__item--active" : "segmented__item"
+      }
     >
-      {label}
+      {icon}
+      <span>{label}</span>
     </button>
   );
 }
 
 function ProgressBar({ percent }: { percent: number }) {
   return (
-    <div className="h-2 bg-[#1c2230] rounded-full overflow-hidden border border-[#262e3c]">
-      <div
-        className="h-full bg-gradient-to-r from-[#1d7fd1] to-[#3ea6ff] transition-[width] duration-300 ease-out"
-        style={{ width: `${percent}%` }}
-      />
+    <div
+      className="progress__track"
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(percent)}
+    >
+      <div className="progress__value" style={{ width: `${percent}%` }} />
     </div>
   );
 }
@@ -57,6 +79,7 @@ export default function App() {
   const [s, dispatch] = useReducer(reduce, initial);
   const textBoxRef = useRef<HTMLPreElement>(null);
   const watchAbortRef = useRef<AbortController | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   // ── app-owned state subscriptions (drag-and-drop pushes) ───────────────────
   // Python writes window.state.vtt_file / .vtt_error; we subscribe to our own
@@ -183,10 +206,14 @@ export default function App() {
   // ── drag-and-drop (browser-side fallback) ─────────────────────────────────
   const onDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
+    setDragging(true);
   }, []);
+
+  const onDragLeave = useCallback(() => setDragging(false), []);
 
   const onDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
+    setDragging(false);
     const f = e.dataTransfer?.files?.[0] as
       | (File & { path?: string })
       | undefined;
@@ -311,274 +338,373 @@ export default function App() {
   const hasText = body.trim().length > 0;
   const isAudio = s.mode === "audio";
   const chosenFormat = s.formats.find((f) => f.name === s.format);
+  const stageLabel = STAGE_LABEL[s.stage] ?? s.stage;
+  const showStage = s.running || s.stage !== "queued";
+  const stageTone =
+    s.statusTone === "ok"
+      ? " badge--ok"
+      : s.statusTone === "bad"
+        ? " badge--bad"
+        : "";
+  const statusTone =
+    s.statusTone === "ok"
+      ? " status--ok"
+      : s.statusTone === "bad"
+        ? " status--bad"
+        : "";
 
   // ── render ────────────────────────────────────────────────────────────────
   return (
-    <div className="max-w-[900px] mx-auto px-5 py-7 pb-12 flex flex-col gap-4">
-      {/* Header */}
-      <header>
-        <h1 className="m-0 mb-1 text-2xl tracking-tight font-semibold text-[#e8edf5]">
-          Video &amp; Audio to Text
-        </h1>
-        <p className="text-[#93a0b4] text-[13.5px]">
-          Everything runs on your machine: audio extraction then local
-          transcription with Whisper. No uploads.
-        </p>
-      </header>
-
-      {/* Mode tabs */}
-      <div className="flex gap-1.5 bg-[#161b23] border border-[#262e3c] rounded-xl p-1 self-start">
-        {(["transcribe", "audio"] as Mode[]).map((m) => (
-          <ModeTab
-            key={m}
-            label={m === "transcribe" ? "Transcribe" : "Audio only"}
-            active={s.mode === m}
-            disabled={s.running}
-            onClick={() => dispatch({ type: "SET_MODE", mode: m })}
-          />
-        ))}
-      </div>
-
-      {/* Drop zone */}
-      <div
-        id="dropzone"
-        onDragOver={onDragOver}
-        onDrop={onDrop}
-        className="bg-[#161b23] border-2 border-dashed border-[#262e3c] rounded-[14px] px-5 py-7 text-center transition-colors hover:border-[#3ea6ff] hover:bg-[#1c2230]"
-      >
-        <div className="text-3xl mb-2">🎬</div>
-        <p className="font-semibold text-base mb-0.5">
-          Drop a video or audio file here
-        </p>
-        <p className="text-[#93a0b4] text-xs my-2">or</p>
-        <button
-          type="button"
-          disabled={s.running}
-          onClick={chooseFile}
-          className="px-4 py-2 rounded-[10px] text-sm font-bold bg-gradient-to-b from-[#3ea6ff] to-[#1d7fd1] text-[#06121f] border-0 cursor-pointer disabled:opacity-45 hover:from-[#57b3ff] hover:to-[#2189dc] transition-all"
-        >
-          Choose a file
-        </button>
-        {s.file && (
-          <p className="mt-3 inline-block bg-[#1c2230] border border-[#262e3c] rounded-full px-3 py-1 text-[13px] text-[#e8edf5]">
-            {s.file.name} &middot; {s.file.sizeMb} MB
-          </p>
-        )}
-      </div>
-
-      {/* Controls */}
-      <div className="flex flex-wrap gap-3 items-end">
-        {!isAudio && (
-          <label className="flex flex-col gap-1 text-xs text-[#93a0b4] flex-1 min-w-[180px]">
-            Model size
-            <select
-              value={s.modelSize}
-              onChange={(e) =>
-                dispatch({ type: "SET_MODEL", modelSize: e.target.value })
-              }
-              className="bg-[#161b23] text-[#e8edf5] border border-[#262e3c] rounded-[10px] px-2.5 py-2 text-[13.5px] font-[inherit]"
-            >
-              {s.models.map((m) => (
-                <option key={m.name} value={m.name}>
-                  {m.name} &mdash; {m.hint} ({m.sizeMb} MB)
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-
-        {!isAudio && (
-          <label className="flex flex-col gap-1 text-xs text-[#93a0b4] flex-1 min-w-[180px]">
-            Audio language
-            <select
-              value={s.language}
-              onChange={(e) =>
-                dispatch({ type: "SET_LANGUAGE", language: e.target.value })
-              }
-              className="bg-[#161b23] text-[#e8edf5] border border-[#262e3c] rounded-[10px] px-2.5 py-2 text-[13.5px] font-[inherit]"
-            >
-              <option value="auto">Auto-detect</option>
-              <option value="ar">Arabic</option>
-              <option value="en">English</option>
-            </select>
-          </label>
-        )}
-
-        {isAudio && (
-          <label className="flex flex-col gap-1 text-xs text-[#93a0b4] flex-1 min-w-[180px]">
-            Audio format
-            <select
-              value={s.format}
-              onChange={(e) =>
-                dispatch({ type: "SET_FORMAT", format: e.target.value })
-              }
-              className="bg-[#161b23] text-[#e8edf5] border border-[#262e3c] rounded-[10px] px-2.5 py-2 text-[13.5px] font-[inherit]"
-            >
-              {s.formats.map((f) => (
-                <option key={f.name} value={f.name} disabled={!f.available}>
-                  {f.label}
-                  {f.available ? "" : " — unavailable"}
-                </option>
-              ))}
-            </select>
-            {chosenFormat?.note && (
-              <small
-                className={`text-[11.5px] leading-tight ${!chosenFormat.available ? "text-[#f2a33c]" : "text-[#93a0b4]"}`}
-              >
-                {chosenFormat.note}
-              </small>
-            )}
-          </label>
-        )}
-
-        {!isAudio && (
-          <label className="flex flex-row items-center gap-2 bg-[#161b23] border border-[#262e3c] rounded-[10px] px-3 py-2.5 text-[13.5px] text-[#e8edf5] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={s.timestamps}
-              onChange={(e) =>
-                dispatch({
-                  type: "SET_TIMESTAMPS",
-                  timestamps: e.target.checked,
-                })
-              }
-              className="accent-[#3ea6ff] w-[15px] h-[15px]"
-            />
-            Timestamps per segment
-          </label>
-        )}
-      </div>
-
-      {/* Actions */}
-      <div className="flex items-center gap-2.5">
-        <button
-          type="button"
-          disabled={s.running || !s.file}
-          onClick={startJob}
-          className="px-4 py-2 rounded-[10px] text-sm font-bold bg-gradient-to-b from-[#3ea6ff] to-[#1d7fd1] text-[#06121f] border-0 cursor-pointer disabled:opacity-45 hover:from-[#57b3ff] hover:to-[#2189dc] transition-all"
-        >
-          {isAudio ? "Extract audio" : "Start transcription"}
-        </button>
-        <button
-          type="button"
-          disabled={!s.running}
-          onClick={cancelJob}
-          className="px-4 py-2 rounded-[10px] text-sm bg-[#161b23] text-[#e8edf5] border border-[#262e3c] cursor-pointer disabled:opacity-45 hover:bg-[#1c2230] hover:border-[#33405a] transition-colors"
-        >
-          Cancel
-        </button>
-        <span
-          className={`ml-auto text-[13px] ${s.statusTone === "ok" ? "text-[#35c48a]" : s.statusTone === "bad" ? "text-[#f26d6d]" : "text-[#93a0b4]"}`}
-        >
-          {s.statusMsg}
-        </span>
-      </div>
-
-      {/* Progress */}
-      <div className="flex flex-col gap-1.5">
-        <ProgressBar percent={s.percent} />
-        <div className="flex justify-between text-[12.5px] text-[#93a0b4]">
-          <span>{Math.round(s.percent)}%</span>
-          {s.elapsed > 0 && <span>&#x23F1; {Math.round(s.elapsed)}s</span>}
-        </div>
-      </div>
-
-      {/* Transcript panel */}
-      {!isAudio && (
-        <section className="bg-[#161b23] border border-[#262e3c] rounded-[14px] px-4 py-3.5 pb-2.5 flex flex-col gap-2.5 min-h-[260px]">
-          <div className="flex items-center justify-between">
-            <h2 className="m-0 text-[15px] font-semibold text-[#93a0b4]">
-              Transcript
-            </h2>
-            <div className="flex gap-1.5">
-              {(
-                [
-                  { label: "Copy", disabled: !hasText, onClick: copyText },
-                  { label: "Save txt", disabled: !hasText, onClick: saveText },
-                  {
-                    label: "Open folder",
-                    disabled: !s.savedPath,
-                    onClick: () => openFolder(s.savedPath),
-                  },
-                  {
-                    label: "Clear",
-                    disabled: !hasText && !s.running,
-                    onClick: () => dispatch({ type: "CLEAR_TEXT" }),
-                  },
-                ] as { label: string; disabled: boolean; onClick: () => void }[]
-              ).map(({ label, disabled, onClick }) => (
-                <button
-                  key={label}
-                  type="button"
-                  disabled={disabled}
-                  onClick={onClick}
-                  className="px-3 py-1.5 rounded-[10px] text-[13px] bg-transparent text-[#e8edf5] border border-[#262e3c] cursor-pointer disabled:opacity-45 hover:bg-[#1c2230] transition-colors"
-                >
-                  {label}
-                </button>
-              ))}
+    <div className="app">
+      <div className="page">
+        {/* Header */}
+        <header className="page__head">
+          <div className="page__identity">
+            <span className="page__mark">
+              <AppMarkIcon />
+            </span>
+            <div>
+              <h1 className="page__title">Video &amp; Audio to Text</h1>
+              <p className="page__subtitle">
+                Everything runs on your machine: audio extraction then local
+                transcription with Whisper. No uploads.
+              </p>
             </div>
           </div>
-          <pre
-            ref={textBoxRef}
-            dir="auto"
-            className="m-0 flex-1 min-h-[200px] max-h-[46vh] overflow-auto whitespace-pre-wrap break-words font-[inherit] text-[15.5px] leading-[1.9] bg-[#0b0f15] border border-[#262e3c] rounded-[10px] px-4 py-3.5 scrollbar-thin"
+          <div className="badges">
+            <span className="badge badge--accent">
+              {isAudio ? <WaveIcon /> : <TextIcon />}
+              <span>{isAudio ? "Audio only" : "Transcribe"}</span>
+            </span>
+            {showStage && (
+              <span className={`badge${stageTone}`}>
+                {s.statusTone === "ok" ? (
+                  <CheckIcon />
+                ) : s.statusTone === "bad" ? (
+                  <WarningIcon />
+                ) : (
+                  <span className="badge__dot" />
+                )}
+                <span>{stageLabel}</span>
+              </span>
+            )}
+            {s.elapsed > 0 && (
+              <span className="badge badge--mono">
+                <ClockIcon />
+                <span>{Math.round(s.elapsed)}s</span>
+              </span>
+            )}
+            {s.file && (
+              <span className="badge badge--mono">{s.file.sizeMb} MB</span>
+            )}
+          </div>
+        </header>
+
+        {/* Mode */}
+        <div className="segmented" role="tablist" aria-label="Mode">
+          {(["transcribe", "audio"] as Mode[]).map((m) => (
+            <ModeTab
+              key={m}
+              label={m === "transcribe" ? "Transcribe" : "Audio only"}
+              icon={m === "transcribe" ? <TextIcon /> : <WaveIcon />}
+              active={s.mode === m}
+              disabled={s.running}
+              onClick={() => dispatch({ type: "SET_MODE", mode: m })}
+            />
+          ))}
+        </div>
+
+        {/* Drop zone */}
+        <section
+          id="dropzone"
+          className={dragging ? "card dropzone dropzone--armed" : "card dropzone"}
+          onDragOver={onDragOver}
+          onDragLeave={onDragLeave}
+          onDrop={onDrop}
+        >
+          <span className="dropzone__icon">
+            <VideoIcon width={24} height={24} />
+          </span>
+          <div className="dropzone__body">
+            <p className="dropzone__title">Drop a video or audio file here</p>
+          </div>
+          {s.file && (
+            <div className="file-chip">
+              <FileIcon />
+              <span className="file-chip__name">{s.file.name}</span>
+              <span className="file-chip__meta">{s.file.sizeMb} MB</span>
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={s.running}
+            onClick={chooseFile}
+            className="btn"
           >
-            {body}
-          </pre>
+            <FolderIcon />
+            <span>Choose a file</span>
+          </button>
+        </section>
+
+        {/* Settings */}
+        <section className="card">
+          <div className="card__head">
+            <h2 className="card__title">
+              <SlidersIcon />
+              <span>Settings</span>
+            </h2>
+          </div>
+          <div className="fields">
+            {!isAudio && (
+              <label className="field field--wide">
+                <span className="field__label">Model size</span>
+                <div className="select">
+                  <select
+                    value={s.modelSize}
+                    onChange={(e) =>
+                      dispatch({ type: "SET_MODEL", modelSize: e.target.value })
+                    }
+                  >
+                    {s.models.map((m) => (
+                      <option key={m.name} value={m.name}>
+                        {m.name} — {m.hint} ({m.sizeMb} MB)
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDownIcon className="select__chevron" />
+                </div>
+              </label>
+            )}
+
+            {!isAudio && (
+              <label className="field">
+                <span className="field__label">Audio language</span>
+                <div className="select">
+                  <select
+                    value={s.language}
+                    onChange={(e) =>
+                      dispatch({
+                        type: "SET_LANGUAGE",
+                        language: e.target.value,
+                      })
+                    }
+                  >
+                    <option value="auto">Auto-detect</option>
+                    <option value="ar">Arabic</option>
+                    <option value="en">English</option>
+                  </select>
+                  <ChevronDownIcon className="select__chevron" />
+                </div>
+              </label>
+            )}
+
+            {isAudio && (
+              <label className="field">
+                <span className="field__label">Audio format</span>
+                <div className="select">
+                  <select
+                    value={s.format}
+                    onChange={(e) =>
+                      dispatch({ type: "SET_FORMAT", format: e.target.value })
+                    }
+                  >
+                    {s.formats.map((f) => (
+                      <option key={f.name} value={f.name} disabled={!f.available}>
+                        {f.label}
+                        {f.available ? "" : " — unavailable"}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDownIcon className="select__chevron" />
+                </div>
+                {chosenFormat?.note && (
+                  <small
+                    className={
+                      chosenFormat.available
+                        ? "field__note field__note--muted"
+                        : "field__note field__note--bad"
+                    }
+                  >
+                    {chosenFormat.note}
+                  </small>
+                )}
+              </label>
+            )}
+
+            {!isAudio && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={s.timestamps}
+                  onChange={(e) =>
+                    dispatch({
+                      type: "SET_TIMESTAMPS",
+                      timestamps: e.target.checked,
+                    })
+                  }
+                />
+                <span>Timestamps per segment</span>
+              </label>
+            )}
+          </div>
+        </section>
+
+        {/* Run + progress */}
+        <section className="card">
+          <div className="card__head">
+            <h2 className="card__title">
+              <ClockIcon />
+              <span>Progress</span>
+            </h2>
+            <div className="actions">
+              <button
+                type="button"
+                disabled={s.running || !s.file}
+                onClick={startJob}
+                className="btn btn--accent"
+              >
+                <PlayIcon />
+                <span>{isAudio ? "Extract audio" : "Start transcription"}</span>
+              </button>
+              <button
+                type="button"
+                disabled={!s.running}
+                onClick={cancelJob}
+                className="btn btn--critical"
+              >
+                <DismissIcon />
+                <span>Cancel</span>
+              </button>
+            </div>
+          </div>
+          <div className="progress">
+            <ProgressBar percent={s.percent} />
+            <div className="progress__meta">
+              {/* A failure sets the status and the panel hint to the same
+                  sentence; printing it twice reads as a bug, so the status
+                  line yields to the InfoBar that already carries it. */}
+              <span className={`status${statusTone}`}>
+                {s.statusMsg === s.hint ? "" : s.statusMsg}
+              </span>
+              {s.elapsed > 0 && <span>{Math.round(s.elapsed)}s elapsed</span>}
+              <span>{Math.round(s.percent)}%</span>
+            </div>
+          </div>
+        </section>
+
+        {/* Transcript */}
+        {!isAudio && (
+          <section className="card transcript">
+            <div className="card__head">
+              <h2 className="card__title">
+                <TextIcon />
+                <span>Transcript</span>
+              </h2>
+              <div className="toolbar">
+                <button
+                  type="button"
+                  className="btn btn--small"
+                  disabled={!hasText}
+                  onClick={copyText}
+                >
+                  <CopyIcon />
+                  <span>Copy</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--small"
+                  disabled={!hasText}
+                  onClick={saveText}
+                >
+                  <SaveIcon />
+                  <span>Save txt</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--small"
+                  disabled={!s.savedPath}
+                  onClick={() => openFolder(s.savedPath)}
+                >
+                  <FolderIcon />
+                  <span>Open folder</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--small"
+                  disabled={!hasText && !s.running}
+                  onClick={() => dispatch({ type: "CLEAR_TEXT" })}
+                >
+                  <DeleteIcon />
+                  <span>Clear</span>
+                </button>
+              </div>
+            </div>
+            <pre ref={textBoxRef} dir="auto" className="well transcript__body">
+              {body}
+            </pre>
+            {s.hintBad ? (
+              <div className="infobar">
+                <span className="infobar__icon">
+                  <WarningIcon />
+                </span>
+                <p className="infobar__body">{s.hint}</p>
+              </div>
+            ) : (
+              <p className="transcript__hint">{s.hint}</p>
+            )}
+          </section>
+        )}
+
+        {/* Audio result */}
+        {isAudio && s.showAudioResult && (
+          <section className="card transcript">
+            <div className="card__head">
+              <h2 className="card__title">
+                <WaveIcon />
+                <span>Audio file</span>
+              </h2>
+              <div className="toolbar">
+                <button
+                  type="button"
+                  className="btn btn--small"
+                  onClick={() => openFolder(s.outputPath)}
+                >
+                  <FolderIcon />
+                  <span>Open folder</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--small"
+                  onClick={saveAudioAs}
+                >
+                  <SaveIcon />
+                  <span>Save as</span>
+                </button>
+              </div>
+            </div>
+            <p dir="auto" className="well audio-path">
+              {s.outputPath}
+            </p>
+            <p className="transcript__hint">
+              The file has been saved to your machine and is ready to use in any
+              other tool.
+            </p>
+          </section>
+        )}
+
+        {/* Hint when audio mode but no result yet */}
+        {isAudio && !s.showAudioResult && (
           <p
-            className={`m-0 text-[12.5px] ${s.hintBad ? "text-[#f26d6d]" : "text-[#93a0b4]"}`}
+            className={
+              s.hintBad
+                ? "transcript__hint transcript__hint--bad"
+                : "transcript__hint"
+            }
           >
             {s.hint}
           </p>
-        </section>
-      )}
-
-      {/* Audio result panel */}
-      {isAudio && s.showAudioResult && (
-        <section className="bg-[#161b23] border border-[#262e3c] rounded-[14px] px-4 py-3.5 pb-2.5 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="m-0 text-[15px] font-semibold text-[#93a0b4]">
-              Audio file
-            </h2>
-            <div className="flex gap-1.5">
-              <button
-                type="button"
-                onClick={() => openFolder(s.outputPath)}
-                className="px-3 py-1.5 rounded-[10px] text-[13px] bg-transparent text-[#e8edf5] border border-[#262e3c] cursor-pointer hover:bg-[#1c2230] transition-colors"
-              >
-                Open folder
-              </button>
-              <button
-                type="button"
-                onClick={saveAudioAs}
-                className="px-3 py-1.5 rounded-[10px] text-[13px] bg-transparent text-[#e8edf5] border border-[#262e3c] cursor-pointer hover:bg-[#1c2230] transition-colors"
-              >
-                Save as
-              </button>
-            </div>
-          </div>
-          <p
-            dir="auto"
-            className="m-0 bg-[#0b0f15] border border-[#262e3c] rounded-[10px] px-3.5 py-3 text-[13.5px] break-all text-[#e8edf5]"
-          >
-            {s.outputPath}
-          </p>
-          <p className="m-0 text-[12.5px] text-[#93a0b4]">
-            The file has been saved to your machine and is ready to use in any
-            other tool.
-          </p>
-        </section>
-      )}
-
-      {/* Hint when audio mode but no result yet */}
-      {isAudio && !s.showAudioResult && (
-        <p
-          className={`m-0 text-[12.5px] ${s.hintBad ? "text-[#f26d6d]" : "text-[#93a0b4]"}`}
-        >
-          {s.hint}
-        </p>
-      )}
+        )}
+      </div>
     </div>
   );
 }

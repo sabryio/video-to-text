@@ -83,7 +83,7 @@ def main() -> None:
         width=1040,
         height=780,
         min_size=(880, 620),
-        background_color="#0e1116",
+        background_color="#f3f3f3",
         text_select=True,
     )
     if window is None:

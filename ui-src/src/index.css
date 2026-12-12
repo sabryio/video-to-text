@@ -1,37 +1,241 @@
+/**
+ * Base layer: design tokens, the Mica-style window backdrop, and the shell
+ * shared by every screen.
+ *
+ * Values follow the Windows 11 / WinUI 3 light and dark themes: #F3F3F3 and
+ * #202020 backdrops, translucent layer fills for cards, 1px low-opacity
+ * strokes, and the accent ramp built around #0067C0. Every colour is a token
+ * so a theme change (or a future accent override) touches one place.
+ *
+ * Dark mode follows the OS only (prefers-color-scheme); the app has no theme
+ * switch of its own, which is what makes the window behave like a native one.
+ */
+
 @import "tailwindcss";
 
-@theme {
-  --color-bg: #0e1116;
-  --color-panel: #161b23;
-  --color-panel-2: #1c2230;
-  --color-line: #262e3c;
-  --color-text: #e8edf5;
-  --color-muted: #93a0b4;
-  --color-accent: #3ea6ff;
-  --color-accent-2: #1d7fd1;
-  --color-ok: #35c48a;
-  --color-warn: #f2a33c;
-  --color-bad: #f26d6d;
-  --color-sink: #0b0f15;
-  --radius-card: 14px;
-  --font-family-sans: "Segoe UI", Tahoma, system-ui, sans-serif;
+:root {
+  color-scheme: light dark;
+
+  /* Type ramp — Segoe UI Variable, with the static Segoe UI and the system
+     sans as fallbacks. Sizes/weights are the WinUI body, caption, subtitle
+     and title steps. */
+  --font-ui:
+    "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui,
+    -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-display:
+    "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui,
+    -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono:
+    "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, "SF Mono",
+    "DejaVu Sans Mono", monospace;
+
+  /* Fluent motion: standard curve for state changes, decelerate for entry. */
+  --ease-standard: cubic-bezier(0.33, 0, 0.67, 1);
+  --ease-decelerate: cubic-bezier(0.1, 0.9, 0.2, 1);
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 250ms;
+
+  /* ── Light theme ─────────────────────────────────────────────────────── */
+  --mica: #f3f3f3;
+  --mica-tint: rgba(0, 103, 192, 0.16);
+  --mica-tint-alt: rgba(134, 59, 255, 0.1);
+
+  --card-fill: rgba(255, 255, 255, 0.7);
+  --card-stroke: rgba(0, 0, 0, 0.06);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --card-highlight: rgba(255, 255, 255, 0.6);
+  --well-fill: rgba(0, 0, 0, 0.026);
+  --well-inset: rgba(0, 0, 0, 0.03);
+
+  --text-primary: #1a1a1a;
+  --text-secondary: #5c5c5c;
+  --text-tertiary: #8a8a8a;
+
+  --control-fill: #ffffff;
+  --control-fill-hover: #f7f7f7;
+  --control-fill-pressed: #f0f0f0;
+  --control-fill-disabled: #f5f5f5;
+  --pill-fill: #ffffff;
+  --pill-stroke: rgba(0, 0, 0, 0.08);
+  --control-stroke: rgba(0, 0, 0, 0.08);
+  --control-stroke-bottom: rgba(0, 0, 0, 0.16);
+  --control-text-disabled: #9d9d9d;
+
+  --accent: #0067c0;
+  --accent-hover: #0f76ce;
+  --accent-pressed: #005ba6;
+  --accent-on: #ffffff;
+  --accent-soft: rgba(0, 103, 192, 0.1);
+  --accent-soft-stroke: rgba(0, 103, 192, 0.18);
+  --accent-fg: #0067c0;
+
+  --critical: #c42b1c;
+  --critical-soft: rgba(196, 43, 28, 0.06);
+  --critical-soft-pressed: rgba(196, 43, 28, 0.1);
+  --critical-stroke: rgba(196, 43, 28, 0.3);
+
+  --success: #0f7b3f;
+  --success-soft: rgba(15, 123, 63, 0.08);
+
+  --caution: #9d5d00;
+  --caution-soft: rgba(157, 93, 0, 0.08);
+
+  --focus-inner: #1a1a1a;
+  --ring-track: rgba(0, 0, 0, 0.14);
+  --divider: rgba(0, 0, 0, 0.08);
 }
 
-html, body, #root {
-  height: 100%;
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mica: #202020;
+    --mica-tint: rgba(0, 120, 212, 0.12);
+    --mica-tint-alt: rgba(134, 59, 255, 0.08);
+
+    --card-fill: rgba(255, 255, 255, 0.05);
+    --card-stroke: rgba(255, 255, 255, 0.08);
+    --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+    --card-highlight: rgba(255, 255, 255, 0.045);
+    --well-fill: rgba(255, 255, 255, 0.035);
+    --well-inset: rgba(0, 0, 0, 0.22);
+
+    --text-primary: #ffffff;
+    --text-secondary: rgba(255, 255, 255, 0.61);
+    --text-tertiary: rgba(255, 255, 255, 0.42);
+
+    --control-fill: rgba(255, 255, 255, 0.06);
+    --control-fill-hover: rgba(255, 255, 255, 0.09);
+    --control-fill-pressed: rgba(255, 255, 255, 0.04);
+    --control-fill-disabled: rgba(255, 255, 255, 0.03);
+    --pill-fill: rgba(255, 255, 255, 0.09);
+    --pill-stroke: rgba(255, 255, 255, 0.12);
+    --control-stroke: rgba(255, 255, 255, 0.09);
+    --control-stroke-bottom: rgba(255, 255, 255, 0.14);
+    --control-text-disabled: rgba(255, 255, 255, 0.36);
+
+    --accent: #0067c0;
+    --accent-hover: #1a7ad0;
+    --accent-pressed: #005ba6;
+    --accent-on: #ffffff;
+    --accent-soft: rgba(76, 194, 255, 0.14);
+    --accent-soft-stroke: rgba(76, 194, 255, 0.24);
+    --accent-fg: #99ebff;
+
+    --critical: #ff99a4;
+    --critical-soft: rgba(255, 153, 164, 0.08);
+    --critical-soft-pressed: rgba(255, 153, 164, 0.13);
+    --critical-stroke: rgba(255, 153, 164, 0.32);
+
+    --success: #6ccb8f;
+    --success-soft: rgba(108, 203, 143, 0.1);
+
+    --caution: #f0b25c;
+    --caution-soft: rgba(240, 178, 92, 0.1);
+
+    --focus-inner: #ffffff;
+    --ring-track: rgba(255, 255, 255, 0.18);
+    --divider: rgba(255, 255, 255, 0.09);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  background-color: var(--mica);
 }
 
 body {
-  background: radial-gradient(1200px 600px at 80% -10%, #17243a 0%, var(--color-bg) 60%);
-  color: var(--color-text);
-  font-family: var(--font-family-sans);
-  font-size: 15px;
-  line-height: 1.7;
+  /* Mica: the desktop wallpaper shows through a heavily blurred, tinted
+     backdrop. Reproduced as the flat WinUI base colour plus two very soft
+     radial tints, so it reads as a window surface rather than a page. */
   min-height: 100vh;
-  margin: 0;
+  background-color: var(--mica);
+  background-image:
+    radial-gradient(
+      110% 80% at 8% -12%,
+      var(--mica-tint) 0%,
+      transparent 62%
+    ),
+    radial-gradient(
+      90% 70% at 102% 4%,
+      var(--mica-tint-alt) 0%,
+      transparent 58%
+    );
+  background-attachment: fixed;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
-/* Tailwind doesn't include scrollbar utilities by default */
-.scrollbar-thin::-webkit-scrollbar { width: 6px; }
-.scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
-.scrollbar-thin::-webkit-scrollbar-thumb { background: #262e3c; border-radius: 999px; }
+#root {
+  min-height: 100vh;
+}
+
+::selection {
+  background: var(--accent-soft-stroke);
+  color: var(--text-primary);
+}
+
+/* Thin WinUI-style scrollbars. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-tertiary) transparent;
+}
+
+/* The response well — shared by the transcript, the audio path and the error
+   surface, so every read-only block reads as one material. */
+.well {
+  padding: 12px 14px;
+  border: 1px solid var(--card-stroke);
+  border-radius: 4px;
+  background: var(--well-inset);
+}
+
+.well pre,
+.well code {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* Bidi: the shell mirrors for RTL (logical properties everywhere), but the
+   copy itself is English, so each text block is laid out from its own first
+   strong character. Without this, a trailing "." or "!" jumps to the wrong
+   side of an English line inside an RTL layout. */
+.page__title,
+.page__subtitle,
+.card__title,
+.badge,
+.btn > span,
+.field__label,
+.dropzone__title,
+.status {
+  unicode-bidi: plaintext;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .page__head {
+    animation: none !important;
+  }
+
+  .btn,
+  .badge,
+  .segmented__item,
+  .progress__value {
+    transition: none !important;
+  }
+}
