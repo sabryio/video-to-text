@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from video_to_text.domain.errors import DomainError, JobCancelled, TranscriptionError
-from video_to_text.domain.models import AudioFormat, Stage
+from video_to_text.domain.models import AudioFormat, AudioQuality, Stage
 from video_to_text.domain.ports import AudioExtractor, FileCopier, Mp3Encoder, TempWorkspace
 
 from .cancellation import CancellationToken
@@ -58,10 +58,15 @@ class ExtractAudioUseCase:
             token.raise_if_cancelled()
 
             if request.audio_format is AudioFormat.MP3:
-                emit.stage(Stage.EXTRACTING, ENCODE_LOW, "Converting audio to MP3...")
+                emit.stage(
+                    Stage.EXTRACTING,
+                    ENCODE_LOW,
+                    f"Converting audio to MP3 ({request.quality.label})...",
+                )
                 self._encoder.encode(
                     temp_wav,
                     target,
+                    quality=request.quality,
                     on_progress=emit.scaled(Stage.EXTRACTING, ENCODE_LOW, ENCODE_HIGH),
                 )
             else:

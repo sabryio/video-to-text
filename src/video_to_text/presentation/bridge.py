@@ -29,7 +29,7 @@ from video_to_text.application.naming import suggested_text_filename
 from video_to_text.application.ports import JobListener, SettingsStore
 from video_to_text.application.save_text import SaveTextUseCase
 from video_to_text.application.use_case import TranscribeUseCase
-from video_to_text.domain.models import SUPPORTED_EXTENSIONS, AudioFormat
+from video_to_text.domain.models import SUPPORTED_EXTENSIONS, AudioFormat, AudioQuality
 from video_to_text.domain.ports import FileCopier, Mp3Encoder
 
 from .event_push import WebviewEventSink
@@ -40,6 +40,7 @@ from .schemas import (
     ModeInfo,
     ModelInfo,
     OpenFolderInput,
+    QualityInfo,
     SaveAudioCopyInput,
     SavedPath,
     SaveSettingsInput,
@@ -58,6 +59,13 @@ FILE_TYPES = (
 TEXT_FILE_TYPES = ("Text files (*.txt)", "All files (*.*)")
 MODE_TRANSCRIBE = "transcribe"
 MODE_AUDIO = "audio"
+
+QUALITY_NOTES = {
+    AudioQuality.BEST: "Largest MP3 files — keeps everything audible.",
+    AudioQuality.STANDARD: "Good balance of size and fidelity.",
+    AudioQuality.COMPACT: "Much smaller files; fine for speech.",
+    AudioQuality.TINY: "Smallest files — speech only.",
+}
 
 
 class Window(Protocol):
@@ -145,16 +153,24 @@ class Bridge(OrpcBridge):
                     name=str(AudioFormat.WAV),
                     label="WAV — 16 kHz mono",
                     available=True,
-                    note="Compatible with any AI tool",
+                    note="Uncompressed — pick MP3 for a much smaller file",
                 ),
                 FormatInfo(
                     name=str(AudioFormat.MP3),
                     label="MP3",
                     available=mp3_ready,
-                    note=""
+                    note="Choose a quality below to control the file size"
                     if mp3_ready
                     else "Requires ffmpeg (winget install Gyan.FFmpeg); WAV is used without it",
                 ),
+            ],
+            qualities=[
+                QualityInfo(
+                    name=str(quality),
+                    label=f"{quality.value.capitalize()} — {quality.label}",
+                    note=QUALITY_NOTES[quality],
+                )
+                for quality in AudioQuality
             ],
         )
         return payload.model_dump(by_alias=True)
@@ -251,6 +267,11 @@ class Bridge(OrpcBridge):
 
     def save_settings(self, payload: dict[str, object] | None = None) -> dict[str, object]:
         request = validate_or_value_error(SaveSettingsInput, payload)
+        if request.quality is not None:
+            try:
+                AudioQuality(request.quality)
+            except ValueError as error:
+                raise ValueError("Unknown audio quality") from error
         values = request.model_dump(exclude_none=True)
         self._settings_store.save(values)
         return {"saved": True, "settings": self._settings_store.load()}
@@ -303,6 +324,15 @@ class Bridge(OrpcBridge):
             audio_format = AudioFormat(request.format or AudioFormat.WAV)
         except ValueError as error:
             raise ValueError("Unknown audio format") from error
+        try:
+            quality = AudioQuality(request.quality or AudioQuality.STANDARD)
+        except ValueError as error:
+            raise ValueError("Unknown audio quality") from error
+        if audio_format is AudioFormat.MP3 and not self._encoder.available:
+            raise ValueError(
+                "MP3 conversion requires ffmpeg. Choose WAV, or install ffmpeg "
+                "(winget install Gyan.FFmpeg)."
+            )
         if request.target:
             target = Path(request.target)
         else:
@@ -321,7 +351,9 @@ class Bridge(OrpcBridge):
         if target.suffix.lower() != audio_format.extension:
             target = target.with_suffix(audio_format.extension)
 
-        export_request = ExportAudioRequest(source=source, target=target, audio_format=audio_format)
+        export_request = ExportAudioRequest(
+            source=source, target=target, audio_format=audio_format, quality=quality
+        )
         use_case = self._export_use_case
 
         def runner(token: CancellationToken, listener: JobListener, job_id: str) -> None:

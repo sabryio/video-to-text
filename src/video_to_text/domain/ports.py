@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from .models import Segment, Transcript
+from .models import AudioQuality, Segment, Transcript
 
 # Fraction from 0 to 1
 ProgressSink = Callable[[float], None]
@@ -61,12 +61,18 @@ class TempWorkspace(Protocol):
 
 @runtime_checkable
 class Mp3Encoder(Protocol):
-    """Converts WAV to MP3. Only available when ffmpeg is installed."""
+    """Converts WAV to MP3 at the requested quality. Requires ffmpeg."""
 
     @property
     def available(self) -> bool: ...
 
-    def encode(self, wav: Path, target: Path, on_progress: ProgressSink | None = None) -> Path: ...
+    def encode(
+        self,
+        wav: Path,
+        target: Path,
+        quality: AudioQuality = AudioQuality.STANDARD,
+        on_progress: ProgressSink | None = None,
+    ) -> Path: ...
 
 
 @runtime_checkable

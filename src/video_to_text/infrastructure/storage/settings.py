@@ -14,6 +14,7 @@ DEFAULTS: Final[dict[str, Any]] = {
     "model_size": "medium",
     "language": "auto",
     "timestamps": False,
+    "quality": "standard",
 }
 
 

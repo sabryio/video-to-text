@@ -7,6 +7,7 @@ import wave
 from pathlib import Path
 
 from video_to_text.domain.errors import AudioExtractionError
+from video_to_text.domain.models import AudioQuality
 from video_to_text.domain.ports import ProgressSink
 
 from .ffmpeg import run_ffmpeg
@@ -25,9 +26,17 @@ class FfmpegMp3Encoder:
     def available(self) -> bool:
         return shutil.which(self._executable) is not None
 
-    def encode(self, wav: Path, target: Path, on_progress: ProgressSink | None = None) -> Path:
+    def encode(
+        self,
+        wav: Path,
+        target: Path,
+        quality: AudioQuality = AudioQuality.STANDARD,
+        on_progress: ProgressSink | None = None,
+    ) -> Path:
         if not self.available:
             raise AudioExtractionError(NO_FFMPEG_MESSAGE)
+        bitrate = quality.bitrate_kbps
+        rate_args = ["-q:a", "2"] if bitrate is None else ["-b:a", f"{bitrate}k"]
         target.parent.mkdir(parents=True, exist_ok=True)
         run_ffmpeg(
             [
@@ -39,8 +48,7 @@ class FfmpegMp3Encoder:
                 str(wav),
                 "-codec:a",
                 "libmp3lame",
-                "-q:a",
-                "2",
+                *rate_args,
                 "-progress",
                 "pipe:1",
                 "-nostats",

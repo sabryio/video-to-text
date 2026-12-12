@@ -155,3 +155,22 @@ def test_open_folder_validates_the_payload_before_touching_the_shell(
         bridge.open_folder({"path": str(tmp_path / "gone" / "deeper")})
     with pytest.raises(ValueError, match="path"):
         bridge.open_folder({})
+
+
+def test_save_settings_accepts_each_quality_by_its_wire_value(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    bridge, _sink, _hub = build_bridge()
+
+    for quality in ("best", "standard", "compact", "tiny"):
+        result = bridge.save_settings({"quality": quality})
+
+        assert result == {"saved": True, "settings": result["settings"]}
+        assert result["settings"]["quality"] == quality
+
+
+def test_save_settings_rejects_an_unknown_quality(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    bridge, _sink, _hub = build_bridge()
+
+    with pytest.raises(ValueError, match="^Unknown audio quality$"):
+        bridge.save_settings({"quality": "extreme"})

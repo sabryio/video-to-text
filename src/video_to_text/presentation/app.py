@@ -83,6 +83,7 @@ def main() -> None:
         width=1040,
         height=780,
         min_size=(880, 620),
+        maximized=True,
         background_color="#f3f3f3",
         text_select=True,
     )

@@ -9,7 +9,7 @@ from video_to_text.application.extract_audio import ExtractAudioUseCase
 from video_to_text.application.models import EventKind, ExportAudioRequest, JobEvent
 from video_to_text.application.ports import JobListener
 from video_to_text.domain.errors import AudioExtractionError, JobCancelled
-from video_to_text.domain.models import AudioFormat, Stage
+from video_to_text.domain.models import AudioFormat, AudioQuality, Stage
 
 
 class Collector(JobListener):
@@ -47,15 +47,17 @@ class FakeEncoder:
     def __init__(self, available: bool = True) -> None:
         self._available = available
         self.encoded: list[Path] = []
+        self.qualities: list[object] = []
 
     @property
     def available(self) -> bool:
         return self._available
 
-    def encode(self, wav: Path, target: Path, on_progress=None) -> Path:
+    def encode(self, wav: Path, target: Path, quality=None, on_progress=None) -> Path:
         if not self._available:
             raise AudioExtractionError("MP3 conversion requires ffmpeg")
         self.encoded.append(target)
+        self.qualities.append(quality)
         target.write_bytes(b"ID3")
         return target
 
@@ -123,9 +125,28 @@ def test_mp3_mode_uses_the_encoder(source: Path, tmp_path: Path) -> None:
 
     assert result == target
     assert encoder.encoded == [target]
+    assert encoder.qualities == [AudioQuality.STANDARD]
     assert copier.copied == []
     first_stage = next(e.stage for e in listener.events if e.kind is EventKind.STAGE)
     assert first_stage is Stage.EXTRACTING
+
+
+def test_mp3_quality_reaches_the_encoder(source: Path, tmp_path: Path) -> None:
+    use_case, _, encoder, _ = build(tmp_path)
+    target = tmp_path / "movie.mp3"
+
+    use_case.run(
+        ExportAudioRequest(
+            source=source,
+            target=target,
+            audio_format=AudioFormat.MP3,
+            quality=AudioQuality.TINY,
+        ),
+        CancellationToken(),
+        Collector(),
+    )
+
+    assert encoder.qualities == [AudioQuality.TINY]
 
 
 def test_mp3_without_ffmpeg_fails_with_a_clear_message(source: Path, tmp_path: Path) -> None:

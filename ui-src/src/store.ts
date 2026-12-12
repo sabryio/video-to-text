@@ -14,7 +14,8 @@ type Outputs = InferRouterContractOutputs<typeof contract>;
 export type FileInfo = Extract<Outputs["choose_file"], { path: string }>;
 
 /** A single yielded value from watch_job. */
-export type JobEvent = Outputs["watch_job"] extends AsyncIterator<infer T> ? T : never;
+export type JobEvent =
+  Outputs["watch_job"] extends AsyncIterator<infer T> ? T : never;
 
 /** Transcription segment, nested inside a "segment" JobEvent. */
 export type Segment = Extract<JobEvent, { kind: "segment" }>["segment"];
@@ -36,6 +37,33 @@ export const STAGE_LABEL: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
+/**
+ * Mirror of bridge.py's qualities payload. Used only when bootstrap returns
+ * without the list, so the quality selector is never rendered empty.
+ */
+const FALLBACK_QUALITIES = [
+  {
+    name: "best",
+    label: "Best — ~190 kbps VBR",
+    note: "Largest MP3 files — keeps everything audible.",
+  },
+  {
+    name: "standard",
+    label: "Standard — 128 kbps",
+    note: "Good balance of size and fidelity.",
+  },
+  {
+    name: "compact",
+    label: "Compact — 64 kbps",
+    note: "Much smaller files; fine for speech.",
+  },
+  {
+    name: "tiny",
+    label: "Tiny — 32 kbps",
+    note: "Smallest files — speech only.",
+  },
+] as const;
+
 // ─── State ────────────────────────────────────────────────────────────────────
 
 export interface State {
@@ -43,12 +71,14 @@ export interface State {
   models: BootstrapData["models"];
   defaultModel: string;
   formats: BootstrapData["formats"];
+  qualities: BootstrapData["qualities"];
   // user choices
   mode: Mode;
   modelSize: string;
   language: string;
   timestamps: boolean;
   format: string;
+  quality: string;
   // file
   file: FileInfo | null;
   // job
@@ -74,11 +104,13 @@ export const initial: State = {
   models: [],
   defaultModel: "medium",
   formats: [],
+  qualities: [],
   mode: "transcribe",
   modelSize: "medium",
   language: "auto",
   timestamps: false,
   format: "wav",
+  quality: "standard",
   file: null,
   running: false,
   stage: "queued",
@@ -104,11 +136,18 @@ export type Action =
   | { type: "SET_LANGUAGE"; language: string }
   | { type: "SET_TIMESTAMPS"; timestamps: boolean }
   | { type: "SET_FORMAT"; format: string }
+  | { type: "SET_QUALITY"; quality: string }
   | { type: "SET_FILE"; file: FileInfo }
   | { type: "JOB_STARTED"; outputPath: string }
   | { type: "SET_STAGE"; stage: string; percent: number; message: string }
   | { type: "ADD_SEGMENT"; segment: Segment }
-  | { type: "JOB_FINISHED"; segments: Segment[]; text: string; lang: string; outputPath: string }
+  | {
+      type: "JOB_FINISHED";
+      segments: Segment[];
+      text: string;
+      lang: string;
+      outputPath: string;
+    }
   | { type: "JOB_FAILED"; error: string }
   | { type: "JOB_CANCELLED" }
   | { type: "SET_RUNNING"; running: boolean }
@@ -124,16 +163,29 @@ export function reduce(s: State, a: Action): State {
   switch (a.type) {
     case "BOOTSTRAP": {
       const formats = a.data.formats ?? [];
-      const firstAvailable = formats.find((f) => f.available);
+      // MP3 first: audio exports exist to produce a small shareable file, and
+      // WAV is only the fallback when ffmpeg (and therefore MP3) is missing.
+      const preferred =
+        formats.find((f) => f.name === "mp3" && f.available) ??
+        formats.find((f) => f.available);
       return {
         ...s,
         models: a.data.models,
         defaultModel: a.data.defaultModel,
         formats,
-        modelSize: (a.data.settings?.model_size as string) || a.data.defaultModel,
+        qualities: a.data.qualities?.length
+          ? a.data.qualities
+          : [...FALLBACK_QUALITIES],
+        modelSize:
+          (a.data.settings?.model_size as string) || a.data.defaultModel,
         language: (a.data.settings?.language as string) || "auto",
         timestamps: Boolean(a.data.settings?.timestamps),
-        format: firstAvailable?.name ?? "wav",
+        format: preferred?.name ?? "wav",
+        quality:
+          (a.data.settings?.quality as string) ||
+          a.data.qualities?.find((q) => q.name === "standard")?.name ||
+          a.data.qualities?.[0]?.name ||
+          "standard",
       };
     }
     case "SET_MODE":
@@ -155,6 +207,8 @@ export function reduce(s: State, a: Action): State {
       return { ...s, timestamps: a.timestamps };
     case "SET_FORMAT":
       return { ...s, format: a.format };
+    case "SET_QUALITY":
+      return { ...s, quality: a.quality };
     case "SET_FILE":
       return {
         ...s,
@@ -249,7 +303,12 @@ export function reduce(s: State, a: Action): State {
         statusTone: "ok",
       };
     case "SAVED_AUDIO":
-      return { ...s, outputPath: a.path, statusMsg: "Copy saved", statusTone: "ok" };
+      return {
+        ...s,
+        outputPath: a.path,
+        statusMsg: "Copy saved",
+        statusTone: "ok",
+      };
     case "CLEAR_TEXT":
       return {
         ...s,
@@ -271,9 +330,15 @@ export function reduce(s: State, a: Action): State {
 // ─── Helper ───────────────────────────────────────────────────────────────────
 
 /** Builds the transcript text shown in the pre element. */
-export function renderBody(segments: Segment[], text: string, timestamps: boolean): string {
+export function renderBody(
+  segments: Segment[],
+  text: string,
+  timestamps: boolean,
+): string {
   if (segments.length) {
-    return segments.map((s) => (timestamps ? `[${s.timestamp}] ${s.text}` : s.text)).join("\n");
+    return segments
+      .map((s) => (timestamps ? `[${s.timestamp}] ${s.text}` : s.text))
+      .join("\n");
   }
   return text;
 }

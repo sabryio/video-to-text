@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from video_to_text.domain.models import AudioFormat, Segment, Stage, Transcript
+from video_to_text.domain.models import AudioFormat, AudioQuality, Segment, Stage, Transcript
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +25,7 @@ class ExportAudioRequest:
     source: Path
     target: Path
     audio_format: AudioFormat = AudioFormat.WAV
+    quality: AudioQuality = AudioQuality.STANDARD
 
 
 class EventKind(StrEnum):

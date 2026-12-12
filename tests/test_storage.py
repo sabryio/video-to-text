@@ -43,7 +43,18 @@ def test_settings_roundtrip_and_defaults(tmp_path: Path) -> None:
     store = JsonSettingsStore(tmp_path / "settings.json")
     assert store.load() == DEFAULTS
     store.save({"model_size": "medium", "language": "ar", "timestamps": True})
-    assert store.load() == {"model_size": "medium", "language": "ar", "timestamps": True}
+    assert store.load() == {
+        "model_size": "medium",
+        "language": "ar",
+        "timestamps": True,
+        "quality": "standard",
+    }
+
+
+def test_saved_quality_survives_a_reload(tmp_path: Path) -> None:
+    store = JsonSettingsStore(tmp_path / "settings.json")
+    store.save({"quality": "compact"})
+    assert store.load()["quality"] == "compact"
 
 
 def test_settings_ignore_broken_file(tmp_path: Path) -> None:

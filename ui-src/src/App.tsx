@@ -247,11 +247,13 @@ export default function App() {
         model_size: s.modelSize,
         language: s.language,
         timestamps: s.timestamps,
+        quality: s.quality,
       });
       const result = await orpc.start({
         path: s.file.path,
         mode: s.mode,
         format: s.format,
+        quality: s.quality,
         model_size: s.modelSize,
         language: s.language,
       });
@@ -338,6 +340,7 @@ export default function App() {
   const hasText = body.trim().length > 0;
   const isAudio = s.mode === "audio";
   const chosenFormat = s.formats.find((f) => f.name === s.format);
+  const chosenQuality = s.qualities.find((q) => q.name === s.quality);
   const stageLabel = STAGE_LABEL[s.stage] ?? s.stage;
   const showStage = s.running || s.stage !== "queued";
   const stageTone =
@@ -417,7 +420,9 @@ export default function App() {
         {/* Drop zone */}
         <section
           id="dropzone"
-          className={dragging ? "card dropzone dropzone--armed" : "card dropzone"}
+          className={
+            dragging ? "card dropzone dropzone--armed" : "card dropzone"
+          }
           onDragOver={onDragOver}
           onDragLeave={onDragLeave}
           onDrop={onDrop}
@@ -509,7 +514,11 @@ export default function App() {
                     }
                   >
                     {s.formats.map((f) => (
-                      <option key={f.name} value={f.name} disabled={!f.available}>
+                      <option
+                        key={f.name}
+                        value={f.name}
+                        disabled={!f.available}
+                      >
                         {f.label}
                         {f.available ? "" : " — unavailable"}
                       </option>
@@ -527,6 +536,41 @@ export default function App() {
                   >
                     {chosenFormat.note}
                   </small>
+                )}
+              </label>
+            )}
+
+            {isAudio && (
+              <label className="field">
+                <span className="field__label">
+                  Quality (smaller = smaller file)
+                </span>
+                <div className="select">
+                  <select
+                    value={s.quality}
+                    disabled={s.format !== "mp3"}
+                    onChange={(e) =>
+                      dispatch({ type: "SET_QUALITY", quality: e.target.value })
+                    }
+                  >
+                    {s.qualities.map((q) => (
+                      <option key={q.name} value={q.name}>
+                        {q.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDownIcon className="select__chevron" />
+                </div>
+                {s.format !== "mp3" ? (
+                  <small className="field__note field__note--muted">
+                    Quality applies to MP3 output — WAV is uncompressed.
+                  </small>
+                ) : (
+                  chosenQuality?.note && (
+                    <small className="field__note field__note--muted">
+                      {chosenQuality.note}
+                    </small>
+                  )
                 )}
               </label>
             )}

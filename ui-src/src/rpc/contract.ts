@@ -35,6 +35,15 @@ const FormatInfo = z.object({
   note: z.string(),
 });
 
+/** One audio quality (bitrate) entry returned by bootstrap(). */
+const QualityInfo = z.object({
+  name: z.string(),
+  /** Human-readable label, e.g. "Compact — 64 kbps". */
+  label: z.string(),
+  /** One-line note shown below the selector. */
+  note: z.string(),
+});
+
 /** UI mode descriptor returned by bootstrap(). */
 const ModeInfo = z.object({
   name: z.string(),
@@ -82,6 +91,7 @@ const bootstrap = oc.input(z.void()).output(
     running: z.boolean(),
     modes: z.array(ModeInfo),
     formats: z.array(FormatInfo),
+    qualities: z.array(QualityInfo),
   }),
 );
 
@@ -126,6 +136,8 @@ const start = oc
       language: z.string().optional(),
       /** Audio format key, e.g. "wav" or "mp3". Audio mode only. */
       format: z.string().optional(),
+      /** Audio quality key, e.g. "standard" or "compact". MP3 output only. */
+      quality: z.string().optional(),
       /** Pre-supplied output path; skips the save dialog. Audio mode only. */
       target: z.string().optional(),
     }),
@@ -235,6 +247,8 @@ const save_settings = oc
       language: z.string().optional(),
       /** Whether to include timestamps when saving transcripts. */
       timestamps: z.boolean().optional(),
+      /** Audio quality key to remember for MP3 exports, e.g. "compact". */
+      quality: z.string().optional(),
     }),
   )
   .output(

@@ -58,6 +58,7 @@ class StartInput(Wire):
     model_size: str | None = None
     language: str | None = None
     format: str | None = None
+    quality: str | None = None
     target: str | None = None
 
 
@@ -79,6 +80,7 @@ class SaveSettingsInput(Wire):
     model_size: str | None = None
     language: str | None = None
     timestamps: bool | None = None
+    quality: str | None = None
 
 
 class OpenFolderInput(Wire):
@@ -101,6 +103,12 @@ class FormatInfo(Wire):
     note: str
 
 
+class QualityInfo(Wire):
+    name: str
+    label: str
+    note: str
+
+
 class ModeInfo(Wire):
     name: str
     label: str
@@ -114,6 +122,7 @@ class Bootstrap(Wire):
     running: bool
     modes: list[ModeInfo]
     formats: list[FormatInfo]
+    qualities: list[QualityInfo]
 
 
 class FileInfo(Wire):

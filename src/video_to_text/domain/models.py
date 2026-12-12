@@ -55,6 +55,30 @@ class AudioFormat(StrEnum):
         return "WAV (16 kHz mono)" if self is AudioFormat.WAV else "MP3"
 
 
+class AudioQuality(StrEnum):
+    """Compression level for saved audio — lower quality means smaller files."""
+
+    BEST = "best"
+    STANDARD = "standard"
+    COMPACT = "compact"
+    TINY = "tiny"
+
+    @property
+    def bitrate_kbps(self) -> int | None:
+        """Target MP3 bitrate in kbps; None means near-transparent VBR."""
+        return {
+            AudioQuality.BEST: None,
+            AudioQuality.STANDARD: 128,
+            AudioQuality.COMPACT: 64,
+            AudioQuality.TINY: 32,
+        }[self]
+
+    @property
+    def label(self) -> str:
+        bitrate = self.bitrate_kbps
+        return "~190 kbps VBR" if bitrate is None else f"{bitrate} kbps"
+
+
 class Stage(StrEnum):
     """Job stages as seen by the UI."""
 
