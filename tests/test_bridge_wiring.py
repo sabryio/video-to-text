@@ -10,6 +10,10 @@ frame, and the two drag-and-drop state keys.
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
+
 from orpc_bridge import SUB_DESCRIPTOR, SUB_DESCRIPTOR_KIND, SUB_ID_KEY, SubscriptionHub
 from tests.test_orpc_bridge import RecordingWindow, envelope_frame
 from video_to_text.application.models import EventKind, JobEvent
@@ -112,3 +116,42 @@ def test_drag_and_drop_pushes_use_their_own_state_keys() -> None:
         STATE_ERROR_KEY: "Unsupported format: .exe",
     }
     assert (STATE_FILE_KEY, STATE_ERROR_KEY) == ("vtt_file", "vtt_error")
+
+
+def test_use_path_takes_the_payload_the_contract_sends(tmp_path: Path) -> None:
+    bridge, _sink, _hub = build_bridge()
+    media = tmp_path / "clip.mp4"
+    media.write_bytes(b"\x00" * 1024)
+
+    info = bridge.use_path({"path": str(media)})
+
+    assert info == {"path": str(media), "name": "clip.mp4", "sizeMb": 0.0}
+
+
+def test_use_path_rejects_an_unsupported_file_with_the_same_message(
+    tmp_path: Path,
+) -> None:
+    bridge, _sink, _hub = build_bridge()
+    other = tmp_path / "notes.exe"
+    other.write_bytes(b"\x00")
+
+    with pytest.raises(ValueError, match=r"^Unsupported format: \.exe$"):
+        bridge.use_path({"path": str(other)})
+
+
+def test_use_path_rejects_a_payload_without_a_path() -> None:
+    bridge, _sink, _hub = build_bridge()
+
+    with pytest.raises(ValueError, match="path"):
+        bridge.use_path({"nope": 1})
+
+
+def test_open_folder_validates_the_payload_before_touching_the_shell(
+    tmp_path: Path,
+) -> None:
+    bridge, _sink, _hub = build_bridge()
+
+    with pytest.raises(ValueError, match=r"^Path does not exist$"):
+        bridge.open_folder({"path": str(tmp_path / "gone" / "deeper")})
+    with pytest.raises(ValueError, match="path"):
+        bridge.open_folder({})

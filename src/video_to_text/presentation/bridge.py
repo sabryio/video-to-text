@@ -173,9 +173,13 @@ class Bridge(OrpcBridge):
         self._current = info
         return info.model_dump(by_alias=True)
 
-    def use_path(self, path: str) -> dict[str, object]:
-        """Path arriving from drag-and-drop or from outside the UI."""
-        request = validate_or_value_error(UsePathInput, {"path": path})
+    def use_path(self, payload: dict[str, object] | None = None) -> dict[str, object]:
+        """Path arriving from drag-and-drop or from outside the UI.
+
+        Takes the procedure payload (``{"path": ...}``), which is what the
+        TypeScript contract sends, and validates it here.
+        """
+        request = validate_or_value_error(UsePathInput, payload)
         info = self._file_info(Path(request.path))
         self._current = info
         return info.model_dump(by_alias=True)
@@ -251,8 +255,9 @@ class Bridge(OrpcBridge):
         self._settings_store.save(values)
         return {"saved": True, "settings": self._settings_store.load()}
 
-    def open_folder(self, path: str) -> dict[str, object]:
-        request = validate_or_value_error(OpenFolderInput, {"path": path})
+    def open_folder(self, payload: dict[str, object] | None = None) -> dict[str, object]:
+        """Opens the folder holding a path, from the procedure payload."""
+        request = validate_or_value_error(OpenFolderInput, payload)
         target = Path(request.path)
         folder = target if target.is_dir() else target.parent
         if not folder.exists():
