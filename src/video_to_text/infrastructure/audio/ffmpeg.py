@@ -29,6 +29,8 @@ def run_ffmpeg(
             stdout=subprocess.PIPE,
             stderr=errlog,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             creationflags=_NO_WINDOW,
         )
         assert process.stdout is not None
@@ -121,6 +123,8 @@ class FfmpegAudioExtractor:
                 ],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=60,
                 creationflags=_NO_WINDOW,
             )
