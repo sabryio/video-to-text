@@ -334,12 +334,14 @@ const JobEvent = z.discriminatedUnion("kind", [
  * cancelled.
  *
  * Implementation:
- *   Python bridge returns { "__sub__": "<id>" } which PywebviewLink detects
- *   and converts to an AsyncIteratorClass. Python publishes frames by
- *   assigning window.state.orpc_frame = { id, frame } (shared state channel);
- *   each assignment propagates to pywebview.state in JS and routes to the
- *   iterator that owns the id. A terminal frame ({ event: "close" }) ends
- *   the stream, and cancel()/iterator.return() triggers api.sub_cancel(id).
+ *   Python bridge returns { "$orpc": "subscription", "id": "<id>" } which
+ *   PywebviewLink detects and converts to an AsyncIteratorClass. Python
+ *   publishes frames by assigning window.state.orpc_frame = { id, seq, frame }
+ *   (shared state channel); each assignment propagates to pywebview.state in
+ *   JS and routes to the iterator that owns the id. `seq` is monotonic per
+ *   subscription, so two identical payloads in a row are still two frames and
+ *   a gap is reported instead of hidden. A terminal frame ({ event: "close" })
+ *   ends the stream, and cancel()/iterator.return() triggers api.sub_cancel(id).
  *
  * Usage:
  *   const result = await orpc.start({ path, mode, ... });
