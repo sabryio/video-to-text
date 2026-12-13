@@ -27,7 +27,7 @@ This version does the same work with the same window design:
 | Contract | oRPC contract (`ui-src/src/rpc/contract.ts`) | **the same contract**, shared by page and main process |
 | Engine | faster-whisper (CTranslate2) | whisper.cpp (`whisper-cli`), like the Go and Rust rewrites |
 | Audio | ffmpeg, PyAV as a fallback | ffmpeg only (no PyAV equivalent on this side) |
-| Save dialog | native save dialog | **folder chooser**: Electrobun's core has no save dialog |
+| Save dialog | native save dialog, name included | **folder chooser**: Electrobun's core has no save dialog, so the file is written into the folder you pick under the name the app suggests (the source's own name: `lecture.mp4` becomes `lecture.txt`, `clip.mp4` becomes `clip.wav` or `clip.mp3`) |
 | Drag and drop | pywebview's drop event (real path) | not wired: a webview page gets no file path, so the chooser or a command-line argument is used |
 
 Reused from the original, unchanged: `App.tsx`, `store.ts`, `ui/icons.tsx`,
@@ -182,8 +182,9 @@ folder; the same settings, remembered in the platform's config directory; the
 same Arabic-safe transcript pane; light and dark following the OS.
 
 Not done, and known: drag and drop (no file path reaches a webview page — use
-the chooser or the command line); a native save dialog (Electrobun has none, so
-a destination folder is chosen instead); the `medium` model is not downloaded
+the chooser or the command line); a native save dialog with a name you type
+(Electrobun has none, so you pick a folder and the app writes the suggested name
+into it — the name is not yours to choose in this version); the `medium` model is not downloaded
 here, so a real transcription has not been run on this branch; cancellation
 stops the wait and kills ffmpeg or the engine it spawned, but the engine's
 current window is not checkpointed.
