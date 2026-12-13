@@ -14,7 +14,6 @@ use gpui::{
 use crate::application::{self, Media, Options, Service};
 use crate::domain::{self, Format, Mode, Quality, Segment, Transcript};
 
-const BG_TOP: u32 = 0x1a1035;
 const BG_BOTTOM: u32 = 0x0b1024;
 const CARD: u32 = 0x191a33;
 const INK: u32 = 0xf2f5ff;
@@ -340,18 +339,6 @@ impl Screen {
         }
         cx.notify();
     }
-}
-
-/// A row laid out right to left, the way an Arabic window reads: the children
-/// are given in reading order and placed from the right edge.
-fn rtl_row(children: impl FnOnce(&mut Vec<gpui::AnyElement>)) -> gpui::Div {
-    let mut items = Vec::new();
-    children(&mut items);
-    let mut row = div().flex().flex_row().items_center();
-    for item in items.into_iter().rev() {
-        row = row.child(item);
-    }
-    row
 }
 
 impl Render for Screen {

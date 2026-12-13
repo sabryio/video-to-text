@@ -66,6 +66,60 @@ has the runtime libraries but not the development ones.
   `/tmp/whisper.cpp/models`. The app starts on `tiny` and lists the models it
   actually finds; without a model it still extracts audio and says so.
 
+## Windows 11
+
+The code is written to build and run there: the scratch directory comes from
+the platform's own temp directory, the engine binary is looked up with `.exe`,
+the models directory falls back to `USERPROFILE`, and opening a folder uses
+`explorer` rather than `xdg-open`. What is proven here is that it *type-checks*
+for `x86_64-pc-windows-msvc`; this machine cannot link or run a Windows binary,
+so the first real run on Windows is yours.
+
+1. **Rust.** Install [rustup](https://rustup.rs/) and, when it asks, the
+   *Desktop development with C++* workload of Visual Studio Build Tools (the
+   MSVC linker is what Rust needs on Windows). Then:
+
+   ```powershell
+   rustup default stable
+   ```
+
+2. **ffmpeg.** Either `winget install Gyan.FFmpeg`, or download a build from
+   <https://www.gyan.dev/ffmpeg/builds/> and put its `bin` folder on `PATH`.
+   Check with `ffmpeg -version` and `ffprobe -version` in a new terminal.
+
+3. **whisper.cpp.** You need two things: the `whisper-cli` binary and one model
+   file.
+   - Binary: take a Windows release from
+     <https://github.com/ggml-org/whisper.cpp/releases> (or build it: `cmake -B
+     build -DWHISPER_BUILD_TESTS=OFF`, then `cmake --build build --config
+     Release`). Put `whisper-cli.exe` somewhere on `PATH`.
+   - Model: download `ggml-tiny.bin` from
+     <https://huggingface.co/ggerganov/whisper.cpp/tree/main> (about 75 MB).
+     Put it in one folder and point the app at that folder:
+
+     ```powershell
+     setx V2T_MODELS "%USERPROFILE%\whisper-models"
+     ```
+
+     Without a model the app still extracts audio and says it cannot
+     transcribe; it never pretends to have a transcript.
+
+4. **Run it.**
+
+   ```powershell
+   cargo run --release
+   cargo run --release -- "C:\path\to\clip.mp4"
+   ```
+
+   The window is Arabic and reads right to left. The transcript stays in the
+   language it was spoken in.
+
+If the window opens and paints nothing, that is a GPU surface problem, not a
+build problem — the same one that kept this window off a screen on the machine
+it was written on. Try `set WGPU_BACKEND=gl` or `set WGPU_BACKEND=vulkan`
+before running, and if neither works, an up-to-date GPU driver is the thing to
+look at.
+
 ## The layers
 
 ```

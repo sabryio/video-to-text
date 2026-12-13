@@ -154,10 +154,16 @@ fn seconds(stamp: &str) -> Option<f64> {
     Some(hours * 3600.0 + minutes * 60.0 + seconds + fraction / 1000.0)
 }
 
+/// Finds a binary on PATH, with the extension the platform gives executables.
 fn which(name: &str) -> Option<PathBuf> {
+    let name = if cfg!(windows) && !name.ends_with(".exe") {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    };
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
-        .map(|dir| dir.join(name))
+        .map(|dir| dir.join(&name))
         .find(|candidate| candidate.is_file())
 }
 
@@ -169,11 +175,14 @@ fn models_dir() -> Option<PathBuf> {
             return Some(dir);
         }
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    // Windows has no HOME by default; USERPROFILE is the same thing there.
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)?;
     for candidate in [
-        home.join(".cache/whisper.cpp"),
-        home.join(".local/share/whisper.cpp"),
-        PathBuf::from("/tmp/whisper.cpp/models"),
+        home.join(".cache").join("whisper.cpp"),
+        home.join(".local").join("share").join("whisper.cpp"),
+        std::env::temp_dir().join("whisper.cpp").join("models"),
     ] {
         if candidate.is_dir() {
             return Some(candidate);

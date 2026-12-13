@@ -5,6 +5,8 @@
 //! that visual. Rendering off-screen has no such mismatch, and it draws the
 //! same element tree the window draws.
 
+#![cfg(target_os = "linux")]
+
 use std::sync::Arc;
 
 use gpui::{px, size, AppContext, HeadlessAppContext};
