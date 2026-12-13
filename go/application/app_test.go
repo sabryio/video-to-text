@@ -41,10 +41,15 @@ func (f *fakeEngine) Transcribe(_ context.Context, audio string, _ app.Options, 
 	return domain.Transcript{Segments: f.segments, Language: "en"}, nil
 }
 
-type fakeWriter struct{ path, text string }
+type fakeWriter struct{ path, text, copied, copyTo string }
 
 func (w *fakeWriter) WriteText(path, text string) error {
 	w.path, w.text = path, text
+	return nil
+}
+
+func (w *fakeWriter) CopyFile(from, to string) error {
+	w.copied, w.copyTo = from, to
 	return nil
 }
 

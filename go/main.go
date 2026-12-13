@@ -45,7 +45,7 @@ func main() {
 		engineLine = "ffmpeg فقط"
 	}
 
-	svc := app.New(media, media, engine, infrastructure.TextFile{}, infrastructure.TempDir{})
+	svc := app.New(media, media, engine, infrastructure.Files{}, infrastructure.TempDir{})
 
 	var win *mygo.Window
 	open := func() (*mygo.Window, error) {

@@ -43,11 +43,15 @@ type UI struct {
 	phase    *ui.Signal[float64]
 	dragging *ui.Signal[bool]
 	audio    *ui.Signal[string]
+	note     *ui.Signal[string]
 
-	engine   string
-	models   []string
-	cancel   context.CancelFunc
+	engine     string
+	models     []string
+	cancel     context.CancelFunc
 	transcript domain.Transcript
+	// cleanup removes the last job's scratch files. The audio stays readable
+	// until the next job starts, so the window can save a copy of it.
+	cleanup func()
 
 	bg      ui.Element
 	sky     *ui.Canvas
@@ -55,6 +59,9 @@ type UI struct {
 	stars   []star
 	rng     *rand.Rand
 	last    ui.Rect
+
+	// lastRow is the newest segment's row, kept so the pane can follow it.
+	lastRow ui.Element
 }
 
 // New returns the window's adapter over the use cases.
@@ -86,6 +93,7 @@ func New(svc *app.Service, engine string, models []string, post func(func()), op
 		phase:    ui.NewSignal(0.0),
 		dragging: ui.NewSignal(false),
 		audio:    ui.NewSignal(""),
+		note:     ui.NewSignal(""),
 		rng:      rand.New(rand.NewPCG(0x5eed, 0x1)),
 	}
 	for i := 0; i < 150; i++ {
@@ -184,6 +192,14 @@ func (u *UI) View() {
 	ui.Effect(func() {
 		u.phase.Get()
 		u.bg.Repaint()
+	})
+	// The pane keeps the newest segment in view, so a long transcript does
+	// not make the reader chase it.
+	ui.Effect(func() {
+		if len(u.segments.Get()) == 0 {
+			return
+		}
+		u.lastRow.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
 	})
 
 	ui.Themed(theme()).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Transparent)).Children(func() {
@@ -326,22 +342,36 @@ func (u *UI) transcriptCard() {
 			ui.Show(func() bool { return len(u.segments.Get()) > 0 }, func() {
 				ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-						ui.For(u.segments, func(sg domain.Segment) int { return int(sg.Start*1000) }, func(sg domain.Segment) {
-							ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Start)).Children(func() {
+						ui.For(u.segments, func(sg domain.Segment) int { return int(sg.Start * 1000) }, func(sg domain.Segment) {
+							// The time labels the line, so it sits where the line
+							// starts: the English runs left to right, and a time
+							// across the row from its line labels nothing.
+							row := ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Start)).Children(func() {
+								ui.Text(clock(sg.Start)).Style(s.FontSize(11.5), s.TextColor(inkFaint), s.Width(46), s.TextAlign(s.Start))
 								ui.Text(sg.Text).Style(body, s.Grow(1))
-								ui.Text(clock(sg.Start)).Style(s.FontSize(11.5), s.TextColor(inkFaint), s.Width(42), s.TextAlign(s.End))
 							})
+							row.Ref(&u.lastRow)
 						})
 					})
 				})
 			})
 		})
-		ui.Show(func() bool { return u.output.Get() != "" }, func() {
+		ui.Show(func() bool { return u.resultPath() != "" }, func() {
+			// Right to left: the folder button at the right end, then the two
+			// saves, and the path reading from the left.
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string { return u.resultPath() }).Style(mono, s.Grow(1), s.SingleLine(true), s.TextAlign(s.Start))
+				ui.Show(func() bool { return u.transcript.Text() != "" }, func() {
+					ui.Button("حفظ باسم").Style(s.Height(32), s.Padding(0, 14), s.Radius(9)).OnClick(func() { u.saveAs() })
+				})
+				ui.Show(func() bool { return u.audio.Get() != "" }, func() {
+					ui.Button("حفظ الصوت").Style(s.Height(32), s.Padding(0, 14), s.Radius(9)).OnClick(func() { u.saveAudio() })
+				})
 				ui.Button("فتح المجلد").Style(s.Height(32), s.Padding(0, 14), s.Radius(9)).OnClick(func() { u.openFolder() })
-				ui.Button("حفظ باسم").Style(s.Height(32), s.Padding(0, 14), s.Radius(9)).OnClick(func() { u.saveAs() })
-				ui.Text(func() string { return u.output.Get() }).Style(mono, s.Grow(1), s.SingleLine(true), s.TextAlign(s.End))
 			})
+		})
+		ui.Show(func() bool { return u.note.Get() != "" }, func() {
+			ui.Text(func() string { return u.note.Get() }).Style(caption, s.TextAlign(s.End), s.SingleLine(true))
 		})
 	})
 }
@@ -377,6 +407,7 @@ func (u *UI) start() {
 		opts.Mode = domain.AudioOnly
 	}
 
+	u.dropScratch()
 	ctx, cancel := context.WithCancel(context.Background())
 	u.cancel = cancel
 	u.running.Set(true)
@@ -384,6 +415,7 @@ func (u *UI) start() {
 	u.problem.Set("")
 	u.segments.Set(nil)
 	u.output.Set("")
+	u.note.Set("")
 
 	source := u.path.Peek()
 	go func() {
@@ -405,6 +437,7 @@ func (u *UI) start() {
 			u.stage.Set("تم")
 			u.transcript = res.Transcript
 			u.audio.Set(res.AudioPath)
+			u.cleanup = res.Cleanup
 			switch {
 			case res.TextPath != "":
 				u.output.Set(res.TextPath)
@@ -441,10 +474,12 @@ func (u *UI) Load(path string) { u.load(path) }
 
 // load records a chosen file and asks the prober about it.
 func (u *UI) load(path string) {
+	u.dropScratch()
 	u.path.Set(path)
 	u.problem.Set("")
 	u.segments.Set(nil)
 	u.output.Set("")
+	u.note.Set("")
 	u.media.Set(app.Media{})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -460,9 +495,60 @@ func (u *UI) load(path string) {
 	}()
 }
 
+// resultPath is the file the result row offers: the transcript once it is
+// written, the extracted audio before that.
+func (u *UI) resultPath() string {
+	if p := u.output.Get(); p != "" {
+		return p
+	}
+	return u.audio.Get()
+}
+
+// dropScratch removes the previous job's scratch files, audio included.
+func (u *UI) dropScratch() {
+	if u.cleanup != nil {
+		u.cleanup()
+		u.cleanup = nil
+	}
+	u.audio.Set("")
+	u.transcript = domain.Transcript{}
+}
+
+// saveAudio copies the extracted audio where the user says.
+func (u *UI) saveAudio() {
+	win, err := u.open()
+	if err != nil {
+		return
+	}
+	from := u.audio.Peek()
+	if from == "" {
+		u.problem.Set(app.ErrNoAudio.Error())
+		return
+	}
+	stem := strings.TrimSuffix(filepath.Base(u.path.Peek()), filepath.Ext(u.path.Peek()))
+	if stem == "" {
+		stem = "audio"
+	}
+	ext := strings.TrimPrefix(filepath.Ext(from), ".")
+	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Parent:      win,
+		Title:       "حفظ الصوت",
+		DefaultPath: stem + filepath.Ext(from),
+		Filters:     []mygo.FileFilter{{Name: "صوت", Extensions: []string{ext}}},
+	})
+	if err != nil || path == "" {
+		return
+	}
+	if err := u.svc.SaveAudio(from, path); err != nil {
+		u.problem.Set(err.Error())
+		return
+	}
+	u.note.Set("حُفظ الصوت في " + path)
+}
+
 // openFolder shows the result in the desktop's file manager.
 func (u *UI) openFolder() {
-	path := u.output.Peek()
+	path := u.resultPath()
 	if path == "" {
 		return
 	}

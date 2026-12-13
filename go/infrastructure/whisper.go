@@ -75,7 +75,10 @@ func (w *Whisper) Transcribe(ctx context.Context, audio string, opts app.Options
 	if !ok {
 		return domain.Transcript{}, fmt.Errorf("النموذج %s غير محمّل", opts.Model)
 	}
-	args := []string{"-m", model, "-f", audio, "-pp", "-otxt"}
+	// -ml and -sow keep the engine from folding a whole 30 s window into one
+	// block: the original app's faster-whisper cuts at phrases, so the rewrite
+	// cuts at words too, and a long recording reads as many short segments.
+	args := []string{"-m", model, "-f", audio, "-pp", "-otxt", "-ml", "64", "-sow"}
 	if opts.Language != "" {
 		args = append(args, "-l", opts.Language)
 	}

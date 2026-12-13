@@ -38,9 +38,11 @@ type Transcriber interface {
 	Transcribe(ctx context.Context, audio string, opts Options, onSegment func(domain.Segment), progress func(float64)) (domain.Transcript, error)
 }
 
-// TextWriter saves text the way the app's files must be saved.
-type TextWriter interface {
+// Files saves what the app makes: text with the app's own conventions, and
+// copies of the files it produced along the way.
+type Files interface {
 	WriteText(path, text string) error
+	CopyFile(from, to string) error
 }
 
 // Workspace hands out a scratch path for the intermediate audio.
@@ -61,6 +63,10 @@ type Options struct {
 
 // Result is what a finished job produced.
 type Result struct {
+	// Cleanup removes the job's scratch files. The audio it points at stays
+	// readable until Cleanup runs, so the window can offer to save it; the
+	// caller owns that call.
+	Cleanup func()
 	// AudioPath is the audio the job extracted, if it kept one.
 	AudioPath string
 	// TextPath is the transcript file, in Transcribe mode.
@@ -72,19 +78,22 @@ type Result struct {
 // ErrNoEngine is returned when no transcription engine is installed.
 var ErrNoEngine = errors.New("لا يوجد محرك نسخ مثبت على هذا الجهاز")
 
+// ErrNoAudio is returned when a job produced no audio to save.
+var ErrNoAudio = errors.New("لا يوجد صوت محفوظ من هذا التشغيل")
+
 // Service runs jobs. It is the use case layer: it knows the order of the
 // work, not how any of it is done.
 type Service struct {
 	probe     Probe
 	extractor AudioExtractor
 	engine    Transcriber // nil when none is installed
-	writer    TextWriter
+	files     Files
 	workspace Workspace
 }
 
 // New wires the use cases to their ports.
-func New(probe Probe, extractor AudioExtractor, engine Transcriber, writer TextWriter, ws Workspace) *Service {
-	return &Service{probe: probe, extractor: extractor, engine: engine, writer: writer, workspace: ws}
+func New(probe Probe, extractor AudioExtractor, engine Transcriber, files Files, ws Workspace) *Service {
+	return &Service{probe: probe, extractor: extractor, engine: engine, files: files, workspace: ws}
 }
 
 // EngineAvailable says whether transcription can run at all here.
@@ -120,7 +129,6 @@ func (s *Service) Run(
 	if err != nil {
 		return Result{}, err
 	}
-	defer cleanup()
 
 	stage := func(name string) {
 		if onStage != nil {
@@ -129,10 +137,13 @@ func (s *Service) Run(
 	}
 	stage("استخراج الصوت")
 	if err := s.extractor.Extract(ctx, source, audio, opts.Quality, onProgress); err != nil {
+		cleanup()
 		return Result{}, err
 	}
 
-	res := Result{AudioPath: audio}
+	// The scratch audio outlives this call: the window offers to save it, and
+	// only drops it when the next job starts.
+	res := Result{AudioPath: audio, Cleanup: cleanup}
 	if opts.Mode == domain.AudioOnly {
 		return res, nil
 	}
@@ -140,14 +151,16 @@ func (s *Service) Run(
 	stage("نسخ النص")
 	tr, err := s.engine.Transcribe(ctx, audio, opts, onSegment, onProgress)
 	if err != nil {
-		return res, err
+		cleanup()
+		return Result{}, err
 	}
 	res.Transcript = tr
 
 	text := tr.Text()
 	if opts.Target != "" {
-		if err := s.writer.WriteText(opts.Target, text); err != nil {
-			return res, err
+		if err := s.files.WriteText(opts.Target, text); err != nil {
+			cleanup()
+			return Result{}, err
 		}
 		res.TextPath = opts.Target
 	}
@@ -156,5 +169,13 @@ func (s *Service) Run(
 
 // SaveText writes the transcript to path, for the window's save button.
 func (s *Service) SaveText(path string, tr domain.Transcript) error {
-	return s.writer.WriteText(path, tr.Text())
+	return s.files.WriteText(path, tr.Text())
+}
+
+// SaveAudio copies the audio a job extracted to where the user wants it.
+func (s *Service) SaveAudio(from, to string) error {
+	if from == "" {
+		return ErrNoAudio
+	}
+	return s.files.CopyFile(from, to)
 }
