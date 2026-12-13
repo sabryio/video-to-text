@@ -1,0 +1,85 @@
+# فيديو إلى نص — Rust + GPUI
+
+A native Rust rewrite of the video-to-text app, drawn with [GPUI](https://gpui.rs/).
+It sits beside the Python original (the repository root) and the Go/MyGo rewrite
+(`go/` on the `go-native` branch); this one lives on `rust/gpui` under `rust/`.
+
+It does what the original does: two modes (transcribe, or extract the audio
+only), the same four MP3 quality steps, the same Arabic right-to-left window,
+everything local — ffmpeg for the audio, whisper.cpp for the speech, no upload
+and no API key.
+
+## Read this before you run it
+
+**This window has never been seen working.** The machine this was built on has
+one core, no GPU, and a virtual display; GPUI opens a 32-bit ARGB window, and
+neither the software Vulkan driver (lavapipe) nor the GL backend on that box can
+make a surface for that visual, so the window exists, is visible, and paints
+nothing. The measurement is in the report that came with this branch. The Go
+version (`go-native`) is the one that has been photographed working.
+
+What *is* proven here, on that same machine:
+
+- `cargo build` succeeds (about six minutes cold on one core).
+- `cargo test` passes: the domain, the use cases with fake ports, the engine's
+  line parser, the file writer, and the layering rule.
+- The use cases run with no window at all, which is what the tests do.
+
+## Run
+
+```sh
+./run.sh                       # opens the window
+./run.sh /path/to/clip.mp4     # opens it with a file already loaded
+```
+
+`run.sh` builds in release mode and runs the binary. On a normal desktop it is
+just `cargo build --release`. On a box without the `-dev` packages it also sets
+`RUST_FONTCONFIG_DLOPEN=1` and a directory of `.so` symlinks, because the box
+has the runtime libraries but not the development ones.
+
+### Toolchain
+
+- Rust stable (built with 1.100.1), edition 2021.
+- `gpui = "0.3.0"`, `gpui_platform = "0.3.0"` with the `x11` feature. Without
+  that feature the Linux platform builds headless-only and no window appears.
+- `ffmpeg` and `ffprobe` on `PATH`.
+- `whisper-cli` (whisper.cpp) on `PATH`, and ggml models in `V2T_MODELS`, or in
+  `~/.cache/whisper.cpp`, or in `~/.local/share/whisper.cpp`, or
+  `/tmp/whisper.cpp/models`. The app starts on `tiny` and lists the models it
+  actually finds; without a model it still extracts audio and says so.
+
+## The layers
+
+```
+domain  <-  application  <-  infrastructure
+                        <-  ui  <-  main
+```
+
+- `src/domain.rs` — media, formats, the four quality steps and their bitrates,
+  models, languages, segments, transcripts. No toolkit, no tools.
+- `src/application.rs` — the use cases over ports: `Probe`, `AudioExtractor`,
+  `Transcriber`, `Files`, `Workspace`, `Opener`. It knows the order of the work
+  and nothing about how any of it is done.
+- `src/infrastructure/` — ffmpeg and ffprobe, whisper.cpp, the file writer
+  (UTF-8 BOM and CRLF, like the original), the scratch directory, xdg-open.
+- `src/ui.rs` — the GPUI window. It calls the use cases and draws what they
+  report.
+- `src/main.rs` — the composition root: it picks the tools this machine has.
+
+`tests/architecture.rs` enforces the rule rather than describing it: the domain
+and the use cases must not mention the toolkit, the UI must not spawn processes
+or build engine commands, and the infrastructure must not import GPUI.
+
+## Parity with the Python original
+
+Done: two modes; drag and drop (a file argument and the chooser; GPUI's own drop
+targets are not wired yet — see below); open folder; save as for the text and
+for the extracted audio; the four MP3 quality steps (VBR best, then 128, 64 and
+32 kbps, WAV PCM 16 kHz mono); right-to-left Arabic; segment times beside their
+lines; the pane follows the newest segment.
+
+Not done, and known: settings beyond model and language (the pickers cycle
+through their options rather than opening a menu); the job manager; Windows
+packaging; cancellation stops the window's wait but the engine finishes the
+window it is on; GPUI drag-and-drop is not wired to the drop zone yet, so a file
+arrives through the chooser or the command line.
