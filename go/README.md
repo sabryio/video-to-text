@@ -16,8 +16,9 @@ live, the transcript streams in segment by segment, and the text is saved the
 way the Python saves it: UTF-8 with a BOM and CRLF line endings.
 
 Both modes work. Transcription is real: whisper.cpp runs on the machine, and
-the screenshot in `screenshots/2-transcript.png` is a transcript of a real
-11-second clip, produced by this app on this machine.
+the screenshot in `screenshots/2-transcript.png` and `screenshots/3-four-segments.png` are real
+transcripts, produced by this app on this machine from an 11-second and a
+44-second clip.
 
 ## The layers
 
@@ -63,19 +64,25 @@ loader, the same way as the hello world in sabryio/mygo-hello.
   large-v3, and the app uses whichever `ggml-<size>.bin` is in the models
   directory; only tiny is downloaded here, and the app starts on an installed
   model rather than the one it would prefer.
-- **Drag and drop.** The drop zone is drawn, and the Choose file button works;
-  dropping a file onto the window is not wired.
-- **Open folder** after a save, and **Save as** for the audio file (the text
-  has Save as; the audio does not).
-- **The four MP3 quality steps** are in the UI and reach ffmpeg as `-q:a`, but
-  the Python maps them to explicit bitrates and VBR; here WAV is always PCM
-  16 kHz mono and MP3 is ffmpeg's VBR.
+- **Save as for the audio file.** The transcript has Save as; the extracted
+  audio is in a temporary directory and is not offered for saving yet.
 - **Cancellation** stops the wait but does not kill a running engine promptly:
   the context cancels, and ffmpeg dies with it, while whisper-cli finishes its
   current window.
 - **The pywebview RPC bridge** has no equivalent, because there is no page.
   The same use cases would be driven by a second frontend through a bound
   service, as in sabryio/mygo-hello's React build.
+- **Settings persistence and the job manager** are not ported: there is one
+  job at a time and nothing is remembered between runs.
+
+## What it does that the Python does not
+
+- A file named on the command line is loaded as if it had been chosen, which
+  is how the app is driven headlessly.
+- The window is right to left throughout: the title starts at the right, the
+  primary action is at the right of its row, and the segment times sit at the
+  start of the reading direction while the transcript itself stays in its own
+  script's direction.
 
 ## Tests
 

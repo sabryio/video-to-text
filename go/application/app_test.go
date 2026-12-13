@@ -18,7 +18,7 @@ func (fakeProbe) Info(context.Context, string) (app.Media, error) {
 
 type fakeExtractor struct{ calls int }
 
-func (f *fakeExtractor) Extract(_ context.Context, src, dst string, progress func(float64)) error {
+func (f *fakeExtractor) Extract(_ context.Context, src, dst string, _ domain.Quality, progress func(float64)) error {
 	f.calls++
 	if progress != nil {
 		progress(0.5)

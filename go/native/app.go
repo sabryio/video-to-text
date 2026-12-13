@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -40,6 +41,8 @@ type UI struct {
 	output   *ui.Signal[string]
 	problem  *ui.Signal[string]
 	phase    *ui.Signal[float64]
+	dragging *ui.Signal[bool]
+	audio    *ui.Signal[string]
 
 	engine   string
 	models   []string
@@ -81,6 +84,8 @@ func New(svc *app.Service, engine string, models []string, post func(func()), op
 		output:   ui.NewSignal(""),
 		problem:  ui.NewSignal(""),
 		phase:    ui.NewSignal(0.0),
+		dragging: ui.NewSignal(false),
+		audio:    ui.NewSignal(""),
 		rng:      rand.New(rand.NewPCG(0x5eed, 0x1)),
 	}
 	for i := 0; i < 150; i++ {
@@ -196,15 +201,16 @@ func (u *UI) View() {
 }
 
 func (u *UI) header() {
+	// Right to left: the engine sits at the far end, the title at the start.
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(14)).Children(func() {
+		ui.Text(u.engine).Style(chip)
 		ui.Column().Style(s.Grow(1), s.Gap(3), s.TextAlign(s.End)).Children(func() {
-			ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(9), s.Align(s.Center), s.Justify(s.End)).Children(func() {
 				ui.Text("فيديو إلى نص").Style(title)
 				ui.Box().Style(dot)
 			})
 			ui.Text("تحويل محلي على جهازك: الصوت يُستخرج بـ ffmpeg والنص يُنسخ بـ whisper.cpp").Style(subtitle)
 		})
-		ui.Text(u.engine).Style(chip)
 	})
 }
 
@@ -243,7 +249,16 @@ func (u *UI) controls() {
 		})
 
 		ui.Column().Style(card).Children(func() {
-			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Gap(6)).Children(func() {
+					ui.Text(func() string {
+						if s := u.stage.Get(); s != "" {
+							return s
+						}
+						return "جاهز"
+					}).Style(caption, s.TextAlign(s.End))
+					ui.ProgressBar(func() float64 { return u.progress.Get() }).Style(s.Width(s.Fill))
+				})
 				ui.PrimaryButton(func() string {
 					if u.running.Get() {
 						return "إيقاف"
@@ -251,15 +266,6 @@ func (u *UI) controls() {
 					return "ابدأ"
 				}).Style(s.Height(40), s.Padding(0, 30), s.Radius(11), s.FontWeight(s.Semibold)).
 					OnClick(func() { u.start() })
-				ui.Column().Style(s.Grow(1), s.Gap(6)).Children(func() {
-					ui.Text(func() string {
-						if s := u.stage.Get(); s != "" {
-							return s
-						}
-						return "جاهز"
-					}).Style(caption)
-					ui.ProgressBar(func() float64 { return u.progress.Get() }).Style(s.Width(s.Fill))
-				})
 			})
 			ui.Show(func() bool { return u.problem.Get() != "" }, func() {
 				ui.Text(func() string { return u.problem.Get() }).Style(s.FontSize(12.5), s.TextColor(s.Hex("#fca5a5")))
@@ -269,7 +275,14 @@ func (u *UI) controls() {
 }
 
 func (u *UI) dropZone() {
-	ui.Column().Style(dropZone).Children(func() {
+	ui.Column().Style(dropZone, s.When(u.dragging, s.BorderColor(accent), s.Background(s.RGBA(124, 92, 255, 0.10)))).
+		OnFileDragOver(func(over bool) { u.dragging.Set(over) }).
+		OnFileDrop(func(paths []string) {
+			u.dragging.Set(false)
+			if len(paths) > 0 {
+				u.load(paths[0])
+			}
+		}).Children(func() {
 		ui.Text("أفلت ملف فيديو أو صوت هنا").Style(s.FontSize(14.5), s.FontWeight(s.Medium), s.TextColor(ink))
 		ui.Text("mp4, mkv, mov, mp3, wav, m4a …").Style(caption)
 		ui.Button("اختر ملفًا").Style(s.Height(34), s.Padding(0, 18), s.Radius(10)).OnClick(func() { u.choose() })
@@ -315,8 +328,8 @@ func (u *UI) transcriptCard() {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 						ui.For(u.segments, func(sg domain.Segment) int { return int(sg.Start*1000) }, func(sg domain.Segment) {
 							ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Start)).Children(func() {
-								ui.Text(fmt.Sprintf("%.1f", sg.Start)).Style(s.FontSize(11.5), s.TextColor(inkFaint), s.Width(38))
 								ui.Text(sg.Text).Style(body, s.Grow(1))
+								ui.Text(clock(sg.Start)).Style(s.FontSize(11.5), s.TextColor(inkFaint), s.Width(42), s.TextAlign(s.End))
 							})
 						})
 					})
@@ -325,8 +338,9 @@ func (u *UI) transcriptCard() {
 		})
 		ui.Show(func() bool { return u.output.Get() != "" }, func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
-				ui.Text(func() string { return u.output.Get() }).Style(mono, s.Grow(1), s.SingleLine(true))
-				ui.Button("حفظ باسم").Style(s.Height(32), s.Padding(0, 16), s.Radius(9)).OnClick(func() { u.saveAs() })
+				ui.Button("فتح المجلد").Style(s.Height(32), s.Padding(0, 14), s.Radius(9)).OnClick(func() { u.openFolder() })
+				ui.Button("حفظ باسم").Style(s.Height(32), s.Padding(0, 14), s.Radius(9)).OnClick(func() { u.saveAs() })
+				ui.Text(func() string { return u.output.Get() }).Style(mono, s.Grow(1), s.SingleLine(true), s.TextAlign(s.End))
 			})
 		})
 	})
@@ -390,6 +404,7 @@ func (u *UI) start() {
 			}
 			u.stage.Set("تم")
 			u.transcript = res.Transcript
+			u.audio.Set(res.AudioPath)
 			switch {
 			case res.TextPath != "":
 				u.output.Set(res.TextPath)
@@ -445,6 +460,15 @@ func (u *UI) load(path string) {
 	}()
 }
 
+// openFolder shows the result in the desktop's file manager.
+func (u *UI) openFolder() {
+	path := u.output.Peek()
+	if path == "" {
+		return
+	}
+	_ = exec.Command("xdg-open", filepath.Dir(path)).Start()
+}
+
 // saveAs writes the transcript where the user says.
 func (u *UI) saveAs() {
 	win, err := u.open()
@@ -491,6 +515,12 @@ func (u *UI) drawSky(p *ui.Painter, r ui.Rect) {
 		dot.Circle(r.X+st.x*r.W, r.Y+st.y*r.H, st.radius)
 		p.FillPath(&dot, s.RGBA(255, 255, 255, float32(a)))
 	}
+}
+
+// clock is a segment's start as a time: 0:00, 1:07, 12:03.
+func clock(seconds float64) string {
+	total := int(math.Round(seconds))
+	return fmt.Sprintf("%d:%02d", total/60, total%60)
 }
 
 func duration(seconds float64) string {

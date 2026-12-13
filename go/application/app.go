@@ -14,8 +14,9 @@ import (
 
 // AudioExtractor turns any video or audio file into a 16 kHz mono WAV.
 type AudioExtractor interface {
-	// Extract writes the audio of source to target, reporting 0..1.
-	Extract(ctx context.Context, source, target string, progress func(float64)) error
+	// Extract writes the audio of source to target, reporting 0..1. The
+	// quality is the MP3 step; WAV ignores it.
+	Extract(ctx context.Context, source, target string, quality domain.Quality, progress func(float64)) error
 }
 
 // Probe reads what a file holds, so the window can show it before the work.
@@ -127,7 +128,7 @@ func (s *Service) Run(
 		}
 	}
 	stage("استخراج الصوت")
-	if err := s.extractor.Extract(ctx, source, audio, onProgress); err != nil {
+	if err := s.extractor.Extract(ctx, source, audio, opts.Quality, onProgress); err != nil {
 		return Result{}, err
 	}
 

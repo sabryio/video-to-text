@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"video2text/application"
+	"video2text/domain"
 )
 
 // FFmpeg is the media adapter: ffprobe to read a file, ffmpeg to extract its
@@ -82,11 +83,18 @@ func (f *FFmpeg) Info(ctx context.Context, path string) (app.Media, error) {
 // Extract writes the audio of source to target as 16 kHz mono, reporting the
 // fraction ffmpeg has reached. target's extension picks the format: .wav is
 // PCM, .mp3 is encoded by ffmpeg's own libmp3lame.
-func (f *FFmpeg) Extract(ctx context.Context, source, target string, progress func(float64)) error {
+func (f *FFmpeg) Extract(ctx context.Context, source, target string, quality domain.Quality, progress func(float64)) error {
 	args := []string{"-nostdin", "-y", "-i", source, "-vn", "-ac", "1", "-ar", "16000",
 		"-progress", "pipe:1", "-loglevel", "error"}
 	if strings.HasSuffix(strings.ToLower(target), ".mp3") {
-		args = append(args, "-codec:a", "libmp3lame", "-q:a", "2")
+		// The four steps are the Python's: near-transparent VBR at the top,
+		// then 128, 64 and 32 kbps.
+		args = append(args, "-codec:a", "libmp3lame")
+		if b := quality.Bitrate(); b > 0 {
+			args = append(args, "-b:a", strconv.Itoa(b)+"k")
+		} else {
+			args = append(args, "-q:a", "2")
+		}
 	} else {
 		args = append(args, "-codec:a", "pcm_s16le")
 	}
