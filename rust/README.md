@@ -70,10 +70,22 @@ has the runtime libraries but not the development ones.
 
 The code is written to build and run there: the scratch directory comes from
 the platform's own temp directory, the engine binary is looked up with `.exe`,
-the models directory falls back to `USERPROFILE`, and opening a folder uses
-`explorer` rather than `xdg-open`. What is proven here is that it *type-checks*
-for `x86_64-pc-windows-msvc`; this machine cannot link or run a Windows binary,
-so the first real run on Windows is yours.
+the models directory falls back to `USERPROFILE`, opening a folder uses
+`explorer` rather than `xdg-open`, and the `x11` feature GPUI needs on Linux is
+asked for only on Linux.
+
+**Nobody has compiled this for Windows yet, including the machine it was
+written on.** That machine tried and could not: `cargo check --target
+x86_64-pc-windows-msvc` was killed by the out-of-memory killer while compiling
+the `windows` crate, twice, the second time with debug info off. It never
+reached this app's own code. So the portability above is by inspection, not by
+compiler. The check that settles it takes about thirty seconds on a machine
+with real memory, and it is yours to run:
+
+```powershell
+rustup target add x86_64-pc-windows-msvc
+cargo check --target x86_64-pc-windows-msvc
+```
 
 1. **Rust.** Install [rustup](https://rustup.rs/) and, when it asks, the
    *Desktop development with C++* workload of Visual Studio Build Tools (the
