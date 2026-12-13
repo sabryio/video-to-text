@@ -6,23 +6,18 @@
 //! wiring between them and the window, which is the only part that needs
 //! webkit and therefore the only part that cannot be built on a box without it.
 
+pub mod app;
 pub mod orpc;
 
 use std::sync::Arc;
 
-use orpc::{OrpcState, Router};
+use orpc::OrpcState;
 use tauri::Manager;
 use vtt_core::application::Service;
 use vtt_core::infrastructure::ffmpeg::Ffmpeg;
 use vtt_core::infrastructure::files::{LocalFiles, TempDir};
 use vtt_core::infrastructure::opener::DesktopOpener;
 use vtt_core::infrastructure::whisper::Whisper;
-
-/// Everything the procedures reach: the use cases, and where settings live.
-pub struct App {
-    pub service: Service,
-    pub settings_path: std::path::PathBuf,
-}
 
 /// Builds the use cases over the tools this machine has.
 ///
@@ -41,17 +36,9 @@ fn service() -> Service {
     )
 }
 
-/// The procedures the page may call.
-///
-/// Empty for now: the transport is proven by the `orpc-tauri` package's tests,
-/// and the app's own procedures are the next commit. A call that reaches this
-/// router today is answered with NOT_FOUND, which is what the page shows.
-fn router() -> Router {
-    Router::new()
-}
-
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let settings_path = app
                 .path()
@@ -59,11 +46,11 @@ pub fn run() {
                 .map(|dir| dir.join("settings.json"))
                 .unwrap_or_else(|_| std::path::PathBuf::from("settings.json"));
 
-            app.manage(App {
-                service: service(),
-                settings_path,
-            });
-            app.manage(OrpcState::new(router()));
+            let handle = app.handle().clone();
+            let state = Arc::new(app::App::new(service(), settings_path));
+            let router = app::router(Arc::clone(&state), handle);
+
+            app.manage(OrpcState::new(router));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
