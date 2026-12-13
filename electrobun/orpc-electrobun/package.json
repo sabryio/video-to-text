@@ -1,0 +1,21 @@
+{
+	"name": "orpc-electrobun",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"description": "oRPC over Electrobun's own RPC transport: one contract, a typed client in the webview, a typed handler on Bun",
+	"scripts": {
+		"test": "bun test",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@orpc/client": "2.0.0-beta.55",
+		"@orpc/contract": "2.0.0-beta.55",
+		"@orpc/server": "2.0.0-beta.55"
+	},
+	"devDependencies": {
+		"@types/bun": "latest",
+		"typescript": "~5.9.3",
+		"zod": "^4.6.7"
+	}
+}
