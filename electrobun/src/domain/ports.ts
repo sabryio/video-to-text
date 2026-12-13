@@ -30,6 +30,7 @@ export interface AudioExtractor {
 		source: string,
 		target: string,
 		onProgress?: ProgressSink,
+		signal?: AbortSignal,
 	): Promise<string>;
 }
 
@@ -56,6 +57,7 @@ export interface Mp3Encoder {
 		target: string,
 		quality: AudioQuality,
 		onProgress?: ProgressSink,
+		signal?: AbortSignal,
 	): Promise<string>;
 }
 
