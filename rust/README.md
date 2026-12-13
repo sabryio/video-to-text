@@ -9,20 +9,38 @@ only), the same four MP3 quality steps, the same Arabic right-to-left window,
 everything local — ffmpeg for the audio, whisper.cpp for the speech, no upload
 and no API key.
 
-## Read this before you run it
+## The frame below is the app drawing itself
 
-**This window has never been seen working.** The machine this was built on has
-one core, no GPU, and a virtual display; GPUI opens a 32-bit ARGB window, and
-neither the software Vulkan driver (lavapipe) nor the GL backend on that box can
-make a surface for that visual, so the window exists, is visible, and paints
-nothing. The measurement is in the report that came with this branch. The Go
-version (`go-native`) is the one that has been photographed working.
+![The window, rendered headlessly by GPUI](screenshots/window.png)
 
-What *is* proven here, on that same machine:
+That is the real element tree this app builds, rendered by GPUI's own renderer
+off-screen, by this command:
+
+```sh
+cargo test --test screenshot        # writes screenshots/window.png
+```
+
+It is rendered rather than photographed for a measured reason. On the machine
+this was written on, GPUI opens a 32-bit ARGB window; the software Vulkan
+driver there (lavapipe) and the GL backend both refuse to make a surface for
+that visual, and the virtual X server refuses a 32-bit root screen outright
+(`Xvfb :99 -screen 0 1400x900x32` → `Couldn't add screen 0`). A minimal wgpu
+program that clears a *24-bit* window to a colour presents fine on the same
+machine, so the box is not the problem — that window depth is. Off-screen
+rendering has no such mismatch.
+
+What that means, plainly: the interface you see is the app's own, drawn by the
+framework, but **nobody has yet seen this window on a real desktop**. The Go
+version (`go-native`) is the one that has been photographed running. If you
+run this on Windows 11 or on a Linux desktop with a GPU, you will be the first
+person to see it in a window.
+
+What is proven on the machine it was built on:
 
 - `cargo build` succeeds (about six minutes cold on one core).
 - `cargo test` passes: the domain, the use cases with fake ports, the engine's
-  line parser, the file writer, and the layering rule.
+  line parser, the file writer, the layering rule, and the headless render
+  above.
 - The use cases run with no window at all, which is what the tests do.
 
 ## Run

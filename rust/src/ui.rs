@@ -371,8 +371,10 @@ impl Render for Screen {
                     .flex_row()
                     .flex_1()
                     .gap_5()
-                    .child(self.controls(cx))
-                    .child(self.transcript_card(cx)),
+                    // Right to left: the controls start at the right edge, the
+                    // transcript follows them to the left.
+                    .child(self.transcript_card(cx))
+                    .child(self.controls(cx)),
             )
             .child(self.footer())
     }
