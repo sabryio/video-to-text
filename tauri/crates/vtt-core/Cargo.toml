@@ -1,0 +1,7 @@
+[package]
+name = "vtt-core"
+version = "0.1.0"
+edition = "2021"
+description = "video-to-text: the domain, the use cases and the tools, with no window"
+
+[dependencies]
