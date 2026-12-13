@@ -39,6 +39,8 @@ export class JobManager {
 	private outputPath = "";
 	private startedAt = 0;
 	private finishedAt = 0;
+	/** Everything the current job has reported, for a late or reloaded subscriber. */
+	private events: JobEvent[] = [];
 
 	/** The page's subscription to job events; the bridge adds and removes it. */
 	addListener(listener: JobListener): () => void {
@@ -65,6 +67,7 @@ export class JobManager {
 		this.outputPath = "";
 		this.startedAt = Date.now();
 		this.finishedAt = 0;
+		this.events = [];
 
 		const jobId = this.jobId;
 		const token = this.token;
@@ -136,8 +139,16 @@ export class JobManager {
 		}
 	}
 
+	/** The current job's events, oldest first. Empty for any other job id. */
+	history(jobId: string): JobEvent[] {
+		return jobId === this.jobId ? [...this.events] : [];
+	}
+
 	/** @internal — the relay calls this before forwarding. */
 	apply(event: JobEvent): void {
+		if (this.events.length < 20_000) {
+			this.events.push(event);
+		}
 		if (event.stage) {
 			this.stage = event.stage;
 		}

@@ -241,6 +241,17 @@ export function parseProgressLine(line: string): number | null {
 	return Math.min(Math.max(percent / 100, 0), 1);
 }
 
+/**
+ * The engine this machine does not have. A transcribe request reaches it and
+ * fails with the sentence that says what to install, instead of the app
+ * refusing to start: audio-only mode works without whisper.cpp.
+ */
+export class NoEngine implements Transcriber {
+	async transcribe(): Promise<Transcript> {
+		throw new NoEngineError();
+	}
+}
+
 /** Throws the "no engine" error a transcribe request would hit. */
 export function requireEngine(engine: WhisperCpp | null): WhisperCpp {
 	if (!engine) throw new NoEngineError();
