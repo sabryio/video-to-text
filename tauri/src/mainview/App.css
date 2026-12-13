@@ -1,0 +1,774 @@
+/**
+ * WinUI 3 surface styling for the app shell.
+ *
+ * Layout: a single centred page column on a Mica backdrop, with a page header
+ * (Title 28 semibold + status badges) above stacked 8px-radius cards. Controls
+ * follow the Fluent control metrics: 4px radius, 34px min height, 1px stroke
+ * with a darker bottom edge, hover/pressed fills, a two-tone focus rect, and
+ * 150–250ms motion on the standard Fluent curve.
+ *
+ * Everything is logical-property based (padding-inline, margin-inline-start,
+ * text-align: start), so the same sheet serves LTR and RTL without a mirror
+ * stylesheet. The transcript body keeps its own `dir="auto"`, so a single
+ * panel can hold English and Arabic lines side by side.
+ */
+
+.app {
+  display: flex;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 20px 20px 24px;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  /* The window opens at 1040×780 (see presentation/app.py), so the column
+     fills it without stretching a single line across the full width. */
+  max-width: 900px;
+  min-height: calc(100vh - 44px);
+}
+
+/* ── Page header ─────────────────────────────────────────────────────────── */
+
+.page__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-block: 2px 4px;
+}
+
+.page__identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.page__mark {
+  display: inline-flex;
+  flex: none;
+  border-radius: 6px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+.page__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 36px;
+  text-align: start;
+}
+
+.page__subtitle {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: start;
+}
+
+/* ── Status badges ───────────────────────────────────────────────────────── */
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding-inline: 10px;
+  border: 1px solid var(--card-stroke);
+  border-radius: 12px;
+  background: var(--well-fill);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.badge--accent {
+  border-color: var(--accent-soft-stroke);
+  background: var(--accent-soft);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+
+.badge--ok {
+  border-color: var(--accent-soft-stroke);
+  background: var(--success-soft);
+  color: var(--success);
+  font-weight: 600;
+}
+
+.badge--bad {
+  border-color: var(--critical-stroke);
+  background: var(--critical-soft);
+  color: var(--critical);
+  font-weight: 600;
+}
+
+.badge--mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.badge__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* ── Segmented control (mode) ────────────────────────────────────────────── */
+
+.segmented {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--card-stroke);
+  border-radius: 8px;
+  background: var(--well-fill);
+}
+
+.segmented__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding-inline: 14px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.segmented__item:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.segmented__item:focus-visible {
+  outline: 2px solid var(--focus-inner);
+  outline-offset: 1px;
+}
+
+.segmented__item--active {
+  border-color: var(--pill-stroke);
+  background: var(--pill-fill);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.segmented__item:disabled {
+  color: var(--control-text-disabled);
+  cursor: default;
+}
+
+.segmented__item > svg {
+  color: currentColor;
+  opacity: 0.85;
+}
+
+/* ── Cards ───────────────────────────────────────────────────────────────── */
+
+.card {
+  padding: 14px;
+  border: 1px solid var(--card-stroke);
+  border-radius: 8px;
+  background: var(--card-fill);
+  box-shadow:
+    var(--card-shadow),
+    inset 0 1px 0 var(--card-highlight);
+  backdrop-filter: blur(30px) saturate(120%);
+  animation: fluent-enter var(--duration-slow) var(--ease-decelerate) both;
+}
+
+.card:nth-of-type(2) {
+  animation-delay: 30ms;
+}
+
+.card:nth-of-type(3) {
+  animation-delay: 60ms;
+}
+
+.card:nth-of-type(4) {
+  animation-delay: 90ms;
+}
+
+.card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-block-end: 10px;
+}
+
+.card__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: start;
+}
+
+.card__title > svg {
+  color: var(--text-secondary);
+}
+
+/* ── Drop zone ───────────────────────────────────────────────────────────── */
+
+.dropzone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  border-style: dashed;
+  border-width: 1.5px;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.dropzone:hover,
+.dropzone--armed {
+  border-color: var(--accent-soft-stroke);
+  background: var(--accent-soft);
+}
+
+.dropzone__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--card-stroke);
+  border-radius: 8px;
+  background: var(--well-fill);
+  color: var(--accent-fg);
+}
+
+.dropzone__body {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.dropzone__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: start;
+}
+
+.file-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 220px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--accent-soft-stroke);
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.file-chip > svg {
+  flex: none;
+  color: var(--accent-fg);
+}
+
+.file-chip__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: plaintext;
+}
+
+.file-chip__meta {
+  margin-inline-start: auto;
+  flex: none;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Fields ──────────────────────────────────────────────────────────────── */
+
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.field {
+  display: flex;
+  flex: 1 1 180px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.field--wide {
+  flex: 2 1 320px;
+}
+
+/* A lone field (audio mode's format picker) does not need the whole row. */
+.field:only-child {
+  flex: 0 1 340px;
+}
+
+.field__label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: start;
+}
+
+.select {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.select select {
+  width: 100%;
+  min-height: 34px;
+  padding-block: 6px;
+  padding-inline: 10px 32px;
+  border: 1px solid var(--control-stroke);
+  border-bottom-color: var(--control-stroke-bottom);
+  border-radius: 4px;
+  background: var(--control-fill);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+  appearance: none;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.select select:hover:not(:disabled) {
+  background: var(--control-fill-hover);
+}
+
+.select select:focus-visible {
+  outline: 2px solid var(--focus-inner);
+  outline-offset: 1px;
+}
+
+.select select:disabled {
+  border-color: var(--card-stroke);
+  background: var(--control-fill-disabled);
+  color: var(--control-text-disabled);
+  cursor: default;
+}
+
+.select__chevron {
+  position: absolute;
+  inset-inline-end: 8px;
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.field__note {
+  font-size: 11.5px;
+  line-height: 15px;
+  text-align: start;
+}
+
+.field__note--bad {
+  color: var(--caution);
+}
+
+.field__note--muted {
+  color: var(--text-tertiary);
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding-inline: 10px;
+  border: 1px solid var(--control-stroke);
+  border-bottom-color: var(--control-stroke-bottom);
+  border-radius: 4px;
+  background: var(--control-fill);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.check:hover {
+  background: var(--control-fill-hover);
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--control-stroke);
+  border-bottom-color: var(--control-stroke-bottom);
+  border-radius: 4px;
+  background: var(--control-fill);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard);
+}
+
+.btn > svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--control-fill-hover);
+}
+
+.btn:active:not(:disabled) {
+  background: var(--control-fill-pressed);
+  color: var(--text-secondary);
+}
+
+.btn:active:not(:disabled) > svg {
+  color: var(--text-tertiary);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--focus-inner);
+  outline-offset: 1px;
+}
+
+.btn:disabled {
+  border-color: var(--card-stroke);
+  background: var(--control-fill-disabled);
+  color: var(--control-text-disabled);
+  cursor: default;
+}
+
+.btn:disabled > svg {
+  color: var(--control-text-disabled);
+}
+
+/* Accent (primary) button — #0067C0 with white text. */
+.btn--accent {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-on);
+  font-weight: 600;
+}
+
+.btn--accent > svg {
+  color: var(--accent-on);
+}
+
+.btn--accent:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.btn--accent:active:not(:disabled) {
+  background: var(--accent-pressed);
+  color: var(--accent-on);
+}
+
+.btn--accent:active:not(:disabled) > svg {
+  color: var(--accent-on);
+}
+
+.btn--accent:disabled {
+  border-color: var(--card-stroke);
+  background: var(--control-fill-disabled);
+  color: var(--control-text-disabled);
+}
+
+.btn--accent:disabled > svg {
+  color: var(--control-text-disabled);
+}
+
+/* Destructive button — critical text on the standard fill, tinted on hover. */
+.btn--critical {
+  border-color: var(--critical-stroke);
+  color: var(--critical);
+}
+
+.btn--critical > svg {
+  color: var(--critical);
+}
+
+.btn--critical:hover:not(:disabled) {
+  background: var(--critical-soft);
+}
+
+.btn--critical:active:not(:disabled) {
+  background: var(--critical-soft-pressed);
+  color: var(--critical);
+}
+
+.btn--critical:disabled {
+  border-color: var(--card-stroke);
+  color: var(--control-text-disabled);
+}
+
+.btn--critical:disabled > svg {
+  color: var(--control-text-disabled);
+}
+
+/* Compact variant for card toolbars. */
+.btn--small {
+  min-height: 28px;
+  padding: 3px 10px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.status {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.status--ok {
+  color: var(--success);
+}
+
+.status--bad {
+  color: var(--critical);
+}
+
+/* ── Progress ────────────────────────────────────────────────────────────── */
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.progress__track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--divider);
+  overflow: hidden;
+}
+
+.progress__value {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width var(--duration-slow) var(--ease-standard);
+}
+
+.progress__meta {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+
+.progress__meta > :last-child {
+  margin-inline-start: auto;
+}
+
+/* ── Transcript ──────────────────────────────────────────────────────────── */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.transcript__body {
+  min-height: 140px;
+  max-height: 36vh;
+  padding: 12px 14px;
+  overflow: auto;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 26px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.transcript__hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: start;
+  unicode-bidi: plaintext;
+}
+
+.transcript__hint--bad {
+  color: var(--critical);
+}
+
+.audio-path {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: start;
+}
+
+/* ── Error state — InfoBar ───────────────────────────────────────────────── */
+
+.infobar {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--critical-stroke);
+  border-radius: 4px;
+  background: var(--critical-soft);
+  animation: fluent-enter var(--duration-slow) var(--ease-decelerate) both;
+}
+
+.infobar__icon {
+  flex: none;
+  color: var(--critical);
+  margin-block-start: 1px;
+}
+
+.infobar__body {
+  margin: 0;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+
+/* ── Motion ──────────────────────────────────────────────────────────────── */
+
+@keyframes fluent-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ── Compact window ──────────────────────────────────────────────────────── */
+
+@media (max-width: 640px) {
+  .app {
+    padding: 20px 16px 32px;
+  }
+
+  .page__title {
+    font-size: 22px;
+    line-height: 30px;
+  }
+
+  .fields {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .status {
+    margin-inline-start: 0;
+    text-align: start;
+  }
+}

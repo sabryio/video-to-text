@@ -154,6 +154,7 @@ pub struct OrpcState {
     router: Router,
     streams: Mutex<HashMap<String, Arc<AtomicBool>>>,
     next_stream: AtomicU64,
+    ready: AtomicBool,
 }
 
 impl OrpcState {
@@ -162,7 +163,18 @@ impl OrpcState {
             router,
             streams: Mutex::new(HashMap::new()),
             next_stream: AtomicU64::new(0),
+            ready: AtomicBool::new(false),
         }
+    }
+
+    /// The page has attached its listeners: anything held back for it (a file
+    /// named on the command line, for instance) may be pushed now.
+    pub fn mark_ready(&self) {
+        self.ready.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.ready.load(Ordering::Relaxed)
     }
 
     fn cancel(&self, stream: &str) {
@@ -232,6 +244,17 @@ pub fn orpc(
             "error": WireError::new("NOT_FOUND", format!("no procedure {name}")).to_json(),
         })
     }
+}
+
+/// The page has attached its listeners.
+///
+/// Separate from the contract because it is not a call: it answers nothing the
+/// page uses, it only marks a moment. The Rust side pushes what it was holding
+/// back (a file named on the command line) once this has arrived, which is what
+/// keeps a push from being sent into a page that is not listening yet.
+#[tauri::command]
+pub fn page_ready(state: State<'_, OrpcState>) {
+    state.mark_ready();
 }
 
 /// Stops a stream the page has walked away from.

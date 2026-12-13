@@ -66,7 +66,11 @@ pub fn run() {
             app.manage(OrpcState::new(router()));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![orpc::orpc, orpc::orpc_cancel])
+        .invoke_handler(tauri::generate_handler![
+            orpc::orpc,
+            orpc::orpc_cancel,
+            orpc::page_ready
+        ])
         .run(tauri::generate_context!())
         .expect("the window failed to start");
 }
