@@ -199,14 +199,16 @@ func (u *UI) View() {
 		if len(u.segments.Get()) == 0 {
 			return
 		}
-		u.lastRow.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+		// End, not "as little as shows it": a segment that wraps to two lines
+		// otherwise leaves its second line just below the pane's edge.
+		u.lastRow.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.End, NearestContainer: true})
 	})
 
 	ui.Themed(theme()).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Transparent)).Children(func() {
 		ui.Box().Ref(&u.bg).Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(u.drawSky).Children(func() {
 			ui.Column().Style(page).Children(func() {
 				u.header()
-				ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.Gap(18)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.Gap(18), s.Overflow(s.Clip)).Children(func() {
 					u.transcriptCard()
 					u.controls()
 				})
@@ -231,34 +233,39 @@ func (u *UI) header() {
 }
 
 func (u *UI) controls() {
+	// At the smallest window height the cards above the button scroll, and
+	// the button stays where it is: the one control that must never be below
+	// the fold, and never in the footer's band.
 	ui.Column().Style(s.Width(430), s.Height(s.Fill), s.Gap(14)).Children(func() {
-		ui.Column().Style(card).Children(func() {
-			ui.Segmented(u.mode, "نسخ النص", "استخراج الصوت").Label("الوضع").Style(s.Width(s.Fill))
-			u.dropZone()
-			u.facts()
-		})
-
-		ui.Column().Style(card).Children(func() {
-			ui.Text("الإعدادات").Style(section)
-			ui.Row().Style(s.Gap(10)).Children(func() {
-				ui.Column().Style(s.Grow(1), s.Gap(6)).Children(func() {
-					ui.Text("النموذج").Style(caption)
-					ui.SelectNamed(u.model, labelsOfModels(), labelOfModel).Style(s.Width(s.Fill))
-				})
-				ui.Column().Style(s.Grow(1), s.Gap(6)).Children(func() {
-					ui.Text("اللغة").Style(caption)
-					ui.SelectNamed(u.language, labelsOfLanguages(), labelOfLanguage).Style(s.Width(s.Fill))
-				})
+		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Gap(14), s.Overflow(s.Scroll)).Children(func() {
+			ui.Column().Style(card).Children(func() {
+				ui.Segmented(u.mode, "نسخ النص", "استخراج الصوت").Label("الوضع").Style(s.Width(s.Fill))
+				u.dropZone()
+				u.facts()
 			})
-			ui.Show(func() bool { return u.mode.Get() == 1 }, func() {
+
+			ui.Column().Style(card).Children(func() {
+				ui.Text("الإعدادات").Style(section)
 				ui.Row().Style(s.Gap(10)).Children(func() {
 					ui.Column().Style(s.Grow(1), s.Gap(6)).Children(func() {
-						ui.Text("الصيغة").Style(caption)
-						ui.Segmented(u.format, "WAV", "MP3").Label("الصيغة").Style(s.Width(s.Fill))
+						ui.Text("النموذج").Style(caption)
+						ui.SelectNamed(u.model, labelsOfModels(), labelOfModel).Style(s.Width(s.Fill))
 					})
 					ui.Column().Style(s.Grow(1), s.Gap(6)).Children(func() {
-						ui.Text("الجودة").Style(caption)
-						ui.SelectNamed(u.quality, labelsOfQualities(), labelOfQuality).Style(s.Width(s.Fill))
+						ui.Text("اللغة").Style(caption)
+						ui.SelectNamed(u.language, labelsOfLanguages(), labelOfLanguage).Style(s.Width(s.Fill))
+					})
+				})
+				ui.Show(func() bool { return u.mode.Get() == 1 }, func() {
+					ui.Row().Style(s.Gap(10)).Children(func() {
+						ui.Column().Style(s.Grow(1), s.Gap(6)).Children(func() {
+							ui.Text("الصيغة").Style(caption)
+							ui.Segmented(u.format, "WAV", "MP3").Label("الصيغة").Style(s.Width(s.Fill))
+						})
+						ui.Column().Style(s.Grow(1), s.Gap(6)).Children(func() {
+							ui.Text("الجودة").Style(caption)
+							ui.SelectNamed(u.quality, labelsOfQualities(), labelOfQuality).Style(s.Width(s.Fill))
+						})
 					})
 				})
 			})
