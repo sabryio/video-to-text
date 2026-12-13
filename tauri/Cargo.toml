@@ -1,3 +1,9 @@
 [workspace]
 resolver = "2"
+
+# Only the core is a workspace member. src-tauri is a crate of its own, because
+# building it needs Tauri's Linux prerequisites (webkit2gtk-4.1 development
+# packages) that this machine does not have, and keeping it out of the workspace
+# keeps `cargo test -p vtt-core` free of a 400-crate resolution it cannot use.
 members = ["crates/vtt-core"]
+exclude = ["src-tauri"]
