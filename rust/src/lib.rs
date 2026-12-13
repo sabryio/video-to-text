@@ -1,3 +1,4 @@
-//! فيديو إلى نص: the domain first, then the layers above it.
+//! فيديو إلى نص: the domain and the use cases over it.
 
+pub mod application;
 pub mod domain;
