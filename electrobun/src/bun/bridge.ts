@@ -16,7 +16,7 @@
 import { existsSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 
-import type { ExportAudioRequest, JobListener, TranscribeRequest } from "../application/models";
+import type { ExportAudioRequest, TranscribeRequest } from "../application/models";
 import type { JobManager } from "../application/jobManager";
 import { parentOf, stemOf, suggestedTextFilename } from "../application/naming";
 import type { SaveTextUseCase } from "../application/saveText";
@@ -42,8 +42,7 @@ import type {
 	SettingsStore,
 } from "../domain/ports";
 import { NO_FFMPEG_MESSAGE } from "../infrastructure/mp3";
-import type { ApiInputs, ApiOutputs, SubscriptionDescriptor } from "./schema";
-import type { JobHub } from "./hub";
+import type { ApiInputs, ApiOutputs } from "./schema";
 
 const MODE_TRANSCRIBE = "transcribe";
 const MODE_AUDIO = "audio";
@@ -72,7 +71,6 @@ export interface BridgeDeps {
 	encoder: Mp3Encoder;
 	copier: FileCopier;
 	opener: Opener;
-	hub: JobHub;
 	/** The model ids this machine actually has downloaded. */
 	modelsInstalled: string[];
 	dialogs: Dialogs;
@@ -236,10 +234,6 @@ export class Bridge {
 		return { opened: folder };
 	}
 
-	watchJob(input: ApiInputs["watch_job"]): SubscriptionDescriptor {
-		return this.deps.hub.open(input.jobId);
-	}
-
 	// ── pushes towards the page ─────────────────────────────────────────────
 
 	/**
@@ -347,9 +341,4 @@ function asRecord(settings: Settings): Record<string, unknown> {
 
 function isQuality(value: string): value is Quality {
 	return (AUDIO_QUALITIES as readonly string[]).includes(value);
-}
-
-/** The listener that forwards a job's events into the subscription hub. */
-export function hubListener(hub: JobHub): JobListener {
-	return { onEvent: (event) => hub.publish(event) };
 }

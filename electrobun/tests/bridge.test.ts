@@ -7,7 +7,6 @@ import { JobManager } from "../src/application/jobManager";
 import { SaveTextUseCase } from "../src/application/saveText";
 import { TranscribeUseCase } from "../src/application/useCase";
 import { Bridge, type BridgeDeps, type Dialogs } from "../src/bun/bridge";
-import { FRAME_STATE_KEY, JobHub } from "../src/bun/hub";
 import { Utf8TextWriter } from "../src/infrastructure/textFile";
 import type { Settings } from "../src/domain/ports";
 import type { Mp3Encoder } from "../src/domain/ports";
@@ -62,8 +61,6 @@ class RecordingDialogs implements Dialogs {
 interface Harness {
 	bridge: Bridge;
 	manager: JobManager;
-	hub: JobHub;
-	frames: Array<{ id: string; seq: number; frame: { event: string; data?: any } }>;
 	pushes: Array<{ key: string; value: unknown }>;
 	settings: MemorySettings;
 	dialogs: RecordingDialogs;
@@ -72,17 +69,11 @@ interface Harness {
 }
 
 function harness(overrides: Partial<BridgeDeps> = {}, options: { encoder?: Mp3Encoder } = {}): Harness {
-	const frames: Harness["frames"] = [];
 	const pushes: Harness["pushes"] = [];
 	const sink = (key: string, value: unknown): void => {
-		if (key === FRAME_STATE_KEY) {
-			frames.push(value as Harness["frames"][number]);
-		} else {
-			pushes.push({ key, value });
-		}
+		pushes.push({ key, value });
 	};
 	const manager = new JobManager();
-	const hub = new JobHub(sink, { history: (jobId) => manager.history(jobId) });
 	const extractor = new FakeExtractor();
 	const transcriber = new FakeTranscriber();
 	const encoder = options.encoder ?? new FakeEncoder();
@@ -100,17 +91,13 @@ function harness(overrides: Partial<BridgeDeps> = {}, options: { encoder?: Mp3En
 		encoder,
 		copier,
 		opener: { openFolder: async () => {} },
-		hub,
 		modelsInstalled: ["tiny"],
 		dialogs,
 		push: (key, value) => sink(key, value),
 		...overrides,
 	});
 
-	// The manager reports to the hub exactly as the composition root wires it.
-	manager.addListener({ onEvent: (event) => hub.publish(event) });
-
-	return { bridge, manager, hub, frames, pushes, settings, dialogs, encoder, transcriber };
+	return { bridge, manager, pushes, settings, dialogs, encoder, transcriber };
 }
 
 describe("bootstrap", () => {
@@ -187,51 +174,21 @@ describe("choosing a file", () => {
 });
 
 describe("starting a job", () => {
-	test("transcribe returns a job id and streams its events to a subscriber", async () => {
-		const { bridge, frames, hub } = harness();
+	test("transcribe returns a job id and the job finishes", async () => {
+		const { bridge, manager } = harness();
 		const started = await bridge.start({
 			path: mediaFile(dir),
 			mode: "transcribe",
 			model_size: "tiny",
 			language: "auto",
 		});
-		expect("jobId" in started && started.mode).toBe("transcribe");
-
-		const subscription = bridge.watchJob({ jobId: "job-1" });
-		hub.ready(subscription.id);
+		expect("jobId" in started && started.jobId).toBe("job-1");
 		await Bun.sleep(20);
-
-		const messages = frames.filter((frame) => frame.frame.event === "message");
-		expect(messages.length).toBeGreaterThan(0);
-		expect(messages.at(-1)?.frame.data.kind).toBe("finished");
-		expect(frames.at(-1)?.frame.event).toBe("close");
-		// Monotonic, gapless sequence numbers.
-		expect(frames.map((frame) => frame.seq)).toEqual(
-			frames.map((_, index) => index + 1),
-		);
-	});
-
-	test("frames are held until the page says it is listening", async () => {
-		const { bridge, frames, hub } = harness();
-		await bridge.start({ path: mediaFile(dir), mode: "transcribe", model_size: "tiny" });
-		await Bun.sleep(20);
-		expect(frames).toHaveLength(0);
-		const subscription = bridge.watchJob({ jobId: "job-1" });
-		hub.ready(subscription.id);
-		expect(frames.length).toBeGreaterThan(0);
-	});
-
-	test("a segment frame carries the timestamp the page renders", async () => {
-		const { bridge, frames, hub } = harness();
-		await bridge.start({ path: mediaFile(dir), mode: "transcribe", model_size: "tiny" });
-		const subscription = bridge.watchJob({ jobId: "job-1" });
-		hub.ready(subscription.id);
-		await Bun.sleep(20);
-		const segment = frames
-			.filter((frame) => frame.frame.event === "message")
-			.map((frame) => frame.frame.data)
-			.find((data) => data.kind === "segment");
-		expect(segment?.segment.timestamp).toBe("00:00 - 00:03");
+		expect(manager.isRunning).toBe(false);
+		expect(manager.currentTranscript.segments.map((segment) => segment.text)).toEqual([
+			"first words",
+			"second words",
+		]);
 	});
 
 	test("one job at a time is enforced with a sentence the page can show", async () => {

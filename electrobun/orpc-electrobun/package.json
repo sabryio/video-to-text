@@ -17,5 +17,9 @@
 		"@types/bun": "latest",
 		"typescript": "~5.9.3",
 		"zod": "^4.6.7"
+	},
+	"main": "./src/index.ts",
+	"exports": {
+		".": "./src/index.ts"
 	}
 }

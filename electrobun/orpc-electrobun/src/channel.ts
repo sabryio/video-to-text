@@ -20,9 +20,17 @@
 
 import type { SupportedMessagePort } from "@orpc/client/message-port";
 
+/** One message, sent by name. */
+export type SendFunction = (payload: unknown) => void | PromiseLike<void>;
+
 /** The slice of an Electrobun RPC object this adapter needs. */
 export interface ElectrobunRpcLike {
-	send: Record<string, (payload: unknown) => void>;
+	/**
+	 * Electrobun's send proxy, `rpc.send.<name>(payload)`. It is a callable
+	 * object with a property per message name, so both shapes are accepted here
+	 * and resolved once in createElectrobunPort.
+	 */
+	send: Record<string, SendFunction> | ((...args: never[]) => unknown);
 	addMessageListener: (name: string, listener: (payload: unknown) => void) => void;
 	removeMessageListener?: (name: string, listener: (payload: unknown) => void) => void;
 }
@@ -108,8 +116,17 @@ export function createElectrobunPort(
 		}
 	};
 
-	const send = rpc.send[names.outgoing];
-	if (typeof send !== "function") {
+	// Electrobun's send is a proxy: callable, and with one property per message
+	// name. The property wins when it exists, because that is the documented
+	// call shape; the callable form is the fallback for a hand-written stand-in.
+	const sendTable = rpc.send as unknown as Record<string, SendFunction> &
+		((name: string, payload?: unknown) => void);
+	const named = sendTable[names.outgoing];
+	const send: SendFunction =
+		typeof named === "function"
+			? (payload) => named(payload)
+			: (payload) => sendTable(names.outgoing, payload);
+	if (typeof named !== "function" && typeof sendTable !== "function") {
 		throw new Error(
 			`the Electrobun RPC object has no send.${names.outgoing}; ` +
 				"add it to the RPC schema on both sides",

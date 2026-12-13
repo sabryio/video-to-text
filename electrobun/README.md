@@ -145,8 +145,11 @@ src/
   bun/             the main process: the RPC bridge, the job stream, and the
                    composition root that picks this machine's tools.
   mainview/        the page: the original React UI, the Electrobun transport, and
-                   the oRPC link over it.
+                   the oRPC client over it.
   shared/          the contract both sides compile against.
+orpc-electrobun/   the reusable oRPC-over-Electrobun package the app is built
+                   on: its own package.json, its own tests, nothing of this app
+                   in it.
 ```
 
 `tests/architecture.test.ts` enforces the rule instead of describing it: the
@@ -157,20 +160,24 @@ one file is allowed to import the view SDK.
 
 ### Which call goes where
 
-Two layers, with a line between them that is worth naming:
+Two things cross the window boundary, and they are deliberately different:
 
-- **Page ↔ main process**: Electrobun's own typed RPC, for every call the window
-  makes — `bootstrap`, `choose_file`, `start`, `cancel`, `snapshot`, `save_text`,
-  `save_settings`, `open_folder`, and the `watch_job` stream. Nothing in the app
-  goes over HTTP.
-- **The oRPC contract** (`src/shared/contract.ts`) is what both sides agree on:
-  the page types its client with it and the main process derives its RPC handler
-  types from it. It is the schema, not the transport.
+- **Calls go through oRPC**, over Electrobun's own transport, using the
+  `orpc-electrobun` package in `orpc-electrobun/` beside this app. The eleven
+  procedures in `src/shared/contract.ts` are served by an oRPC router in
+  `src/bun/router.ts`, and the page calls them with a client the package builds
+  from that same contract. There is no hand-written link: the page's `orpc` is
+  the package's client, and `watch_job` is an oRPC stream — the page for-awaits a
+  typed async iterator.
+- **Pushes stay on Electrobun's messages.** A pushed value is not a call: the
+  main process pushes `vtt_file` / `vtt_error` to the page when a path arrives
+  from outside it, and the page says `pageReady` once its listeners are attached.
+  Routing a push through a request/response contract to make a point would make
+  the app worse.
 
-The `orpc/` package beside this app is where oRPC is the transport as well: a
-reusable contract, client and `Bun.serve` adapter for the part of this work that
-genuinely travels over HTTP. Its README says which calls those are and why they
-are not on the window's RPC.
+The package is a `file:` dependency, so `hutch install` copies it into
+`node_modules`; after editing it, run `hutch install` again or the app will keep
+using the copy.
 
 ## Parity with the Python original
 
@@ -192,11 +199,15 @@ current window is not checkpointed.
 ## Tests
 
 ```sh
-hutch run test        # bun test
+hutch run test        # bun test, app and package
 hutch run typecheck   # tsc --noEmit
+cd orpc-electrobun && bun test && bunx tsc --noEmit   # the package on its own
 ```
 
-What they cover: the domain (extensions, clock, segments, transcript text,
+What they cover: the app's own procedures through the package over a pair of
+ports standing in for the window boundary (a typed `bootstrap`, an error, a
+streamed `watch_job`, a subscription that starts after the job ended, a
+snapshot); the domain (extensions, clock, segments, transcript text,
 quality steps); the use cases over fakes with no ffmpeg, no engine and no
 window; the job manager; the bridge (bootstrap, choosing, starting, stream order
 and replay, saving, settings, pushed files); the infrastructure against real

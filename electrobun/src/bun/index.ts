@@ -1,13 +1,21 @@
 /**
- * The composition root: pick the tools this machine has, wire the layers, and
- * open the window.
+ * The composition root: pick the tools this machine has, wire the layers, serve
+ * the procedures, and open the window.
  *
  * Everything platform-specific is decided here and nowhere else — which ffmpeg,
  * whether whisper.cpp exists, where the models are, where the settings file
  * lives. The layers below take what they are given.
+ *
+ * Two things cross the window boundary, and they are deliberately different:
+ *   - calls go through oRPC, over Electrobun's own transport, from the
+ *     `orpc-electrobun` package beside this app;
+ *   - pushes stay on Electrobun's messages, because a pushed value is not a call
+ *     and putting it through a request/response contract would be worse for the
+ *     app than for the README.
  */
 
 import { BrowserView, BrowserWindow, Utils } from "electrobun/main";
+import { serveOverElectrobun } from "orpc-electrobun";
 
 import { ExtractAudioUseCase } from "../application/extractAudio";
 import { JobManager } from "../application/jobManager";
@@ -22,9 +30,10 @@ import { JsonSettingsStore } from "../infrastructure/settings";
 import { Utf8TextWriter } from "../infrastructure/textFile";
 import { NoEngine, WhisperCpp } from "../infrastructure/whisper";
 import { tempWorkspaceFactory } from "../infrastructure/workspace";
-import { Bridge, hubListener, type Dialogs } from "./bridge";
-import { JobHub } from "./hub";
+import { Bridge, type Dialogs } from "./bridge";
+import { createRouter } from "./router";
 import type { AppRPC } from "./schema";
+import { JobStreams } from "./streams";
 
 const WINDOW_WIDTH = 1040;
 const WINDOW_HEIGHT = 780;
@@ -81,14 +90,9 @@ const dialogs: Dialogs = {
 
 // Values the page is sent before it has attached its listeners are held here and
 // flushed on pageReady, so a file named on the command line is not lost while
-// the webview is still starting. `send` is assigned once the window exists; a
-// job cannot start before then, so nothing is dropped in the gap.
-let send: (key: string, value: unknown) => void = () => {};
-
-const hub = new JobHub((key, value) => send(key, value), {
-	history: (jobId) => manager.history(jobId),
-});
-manager.addListener(hubListener(hub));
+// the webview is still starting.
+let pageReady = false;
+const held: Array<{ key: string; value: unknown }> = [];
 
 const bridge = new Bridge({
 	manager,
@@ -99,34 +103,16 @@ const bridge = new Bridge({
 	encoder,
 	copier,
 	opener: new SystemOpener(),
-	hub,
 	modelsInstalled: installedModels,
 	dialogs,
-	push: (key, value) => send(key, value),
+	push: (key, value) => sendState(key, value),
 });
+const streams = new JobStreams(manager);
+const router = createRouter();
 
 const rpc = BrowserView.defineRPC<AppRPC>({
-	// A folder chooser can stay open as long as the person needs; a request that
-	// waits on one must not be given up on.
 	maxRequestTime: Number.POSITIVE_INFINITY,
-	handlers: {
-		requests: {
-			bootstrap: () => bridge.bootstrap(),
-			choose_file: () => bridge.chooseFile(),
-			use_path: (params) => bridge.usePath(params),
-			start: (params) => bridge.start(params),
-			cancel: () => bridge.cancel(),
-			snapshot: () => bridge.snapshot(),
-			save_text: (params) => bridge.saveText(params),
-			save_audio_copy: (params) => bridge.saveAudioCopy(params),
-			save_settings: (params) => bridge.saveSettings(params),
-			open_folder: (params) => bridge.openFolder(params),
-			watch_job: (params) => bridge.watchJob(params),
-			sub_ready: (params) => hub.ready(params.id),
-			sub_cancel: (params) => hub.cancel(params.id),
-		},
-		messages: {},
-	},
+	handlers: { requests: {}, messages: {} },
 });
 
 const mainWindow = new BrowserWindow({
@@ -141,22 +127,32 @@ const mainWindow = new BrowserWindow({
 	rpc,
 });
 
-let pageReady = false;
-const held: Array<{ key: string; value: unknown }> = [];
+const webviewRpc = mainWindow.webview.rpc;
+if (!webviewRpc) {
+	throw new Error("the window has no RPC object; nothing could reach the page");
+}
 
-send = (key, value) => {
+function sendState(key: string, value: unknown): void {
 	if (!pageReady) {
 		held.push({ key, value });
 		return;
 	}
-	mainWindow.webview.rpc?.send.state({ key, value });
-};
+	webviewRpc?.send.state({ key, value });
+}
+
+// The procedures, over Electrobun's transport, from the package beside the app.
+serveOverElectrobun({
+	router,
+	rpc: webviewRpc,
+	context: { bridge, streams },
+	onError: (error) => console.error("orpc:", error),
+});
 
 // The page tells us when its listeners are attached.
-rpc.addMessageListener("pageReady", () => {
+webviewRpc.addMessageListener("pageReady", () => {
 	pageReady = true;
 	for (const item of held.splice(0)) {
-		mainWindow.webview.rpc?.send.state({ key: item.key, value: item.value });
+		webviewRpc.send.state({ key: item.key, value: item.value });
 	}
 });
 

@@ -56,7 +56,7 @@ describe("the channel", () => {
 	test("what goes on the wire is wrapped as { data }, so a payload is never a control message", () => {
 		const sent: unknown[] = [];
 		const port = createElectrobunPort(
-			{ send: { out: (payload) => sent.push(payload) }, addMessageListener: () => {} },
+			{ send: { out: (payload) => { sent.push(payload); } }, addMessageListener: () => {} },
 			{ incoming: "in", outgoing: "out" },
 		);
 		port.postMessage("hello");

@@ -118,15 +118,26 @@ So: the adapter was proven over a real socket between a server and a client, not
 over Electrobun's socket with its preload. The README of the app this came from
 says the same thing in the same words, so the two do not drift.
 
+Two more sentences the app's author asked for, because they are the honest
+version:
+
+- **Requests go through the contract; pushes do not.** The app pushes two state
+  values to its page (`vtt_file`, `vtt_error`) and the page signals `pageReady`,
+  and those stay on Electrobun's own messages. A push is not a call, and putting
+  one through a request/response contract to prove a point would make the app
+  worse to use. So the contract covers the eleven procedures, and the messages
+  cover the three one-way values.
+- **The stream path is proven by this package's tests, not by the app's use of
+  it.** The app's `watch_job` is an oRPC stream and its router test drains it over
+  a loopback pair, but no window has opened here, so what proves the streaming
+  adapter is `tests/channel.test.ts` and `tests/websocket.test.ts` in this
+  directory.
+
 ## The ten-second check, on Windows 11 (or any machine that can open the window)
 
-**Status of the app wiring, so this is not read as further along than it is:**
-the video app in this repository still makes its calls through the hand-written
-bridge in `src/bun/bridge.ts`; moving those calls onto this package is the next
-commit, and this check is what to run once it lands. The package itself is
-finished and its 13 tests pass.
-
-Once the app is wired, the check is:
+The video app in this repository is wired to this package: its eleven procedures
+are served by an oRPC router and its page calls them with a client built here, so
+this check exercises the real pair rather than a demo. The check is:
 
 1. In the app's `electrobun/` directory: `hutch run install`, then `hutch run dev`.
 2. The window opens. The page calls `bootstrap` through the package as it starts.
