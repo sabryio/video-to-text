@@ -1,0 +1,33 @@
+{
+	"name": "video-to-text-tauri",
+	"private": true,
+	"type": "module",
+	"version": "0.1.0",
+	"description": "Video & audio to text, in a Tauri window: a Rust core, the app's own React page, and oRPC over Tauri's commands and events",
+	"scripts": {
+		"typecheck": "tsc --noEmit",
+		"build:view": "vite build",
+		"dev": "vite",
+		"tauri": "tauri",
+		"build": "vite build"
+	},
+	"dependencies": {
+		"@orpc/client": "2.0.0-beta.55",
+		"@orpc/contract": "2.0.0-beta.55",
+		"@tauri-apps/api": "^2.9.0",
+		"orpc-tauri": "file:./orpc-tauri",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@tailwindcss/vite": "^4.3.3",
+		"@types/react": "^19.3.0",
+		"@types/react-dom": "^19.3.0",
+		"@vitejs/plugin-react": "^5.2.0",
+		"tailwindcss": "^4.3.5",
+		"typescript": "~5.9.3",
+		"vite": "^7.3.7",
+		"@tauri-apps/cli": "^2.9.0"
+	}
+}
