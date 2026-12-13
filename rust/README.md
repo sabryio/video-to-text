@@ -1,8 +1,8 @@
 # فيديو إلى نص — Rust + GPUI
 
 A native Rust rewrite of the video-to-text app, drawn with [GPUI](https://gpui.rs/).
-It sits beside the Python original (the repository root) and the Go/MyGo rewrite
-(`go/` on the `go-native` branch); this one lives on `rust/gpui` under `rust/`.
+It sits beside the Python original (`python/`), the Go/MyGo rewrite (`go/`) and
+the Electrobun rewrite (`electrobun/`); this one lives in `rust/`.
 
 It does what the original does: two modes (transcribe, or extract the audio
 only), the same four MP3 quality steps, the same Arabic right-to-left window,
@@ -31,7 +31,7 @@ rendering has no such mismatch.
 
 What that means, plainly: the interface you see is the app's own, drawn by the
 framework, but **nobody has yet seen this window on a real desktop**. The Go
-version (`go-native`) is the one that has been photographed running. If you
+version (`go/`) is the one that has been photographed running. If you
 run this on Windows 11 or on a Linux desktop with a GPU, you will be the first
 person to see it in a window.
 

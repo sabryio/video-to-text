@@ -1,5 +1,8 @@
 # Video & Audio to Text
 
+This is the Python implementation, in `python/`. The repository root README
+lists all four implementations; this file covers this one.
+
 A desktop app with an Arabic UI that runs entirely on your machine. It has two modes:
 
 - **Transcribe**: pick a video or audio file, extract the audio, transcribe it locally with Whisper, stream the text to the screen segment by segment as it arrives, then save it as a `.txt` file.
@@ -40,7 +43,7 @@ uv --version
 
 ## 2. Running the app
 
-From inside the project folder:
+From inside `python/`:
 
 ```powershell
 uv sync

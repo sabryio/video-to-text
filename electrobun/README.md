@@ -3,8 +3,8 @@
 The same app as the Python original in this repository, rebuilt with
 [Electrobun](https://electrobun.dev): a Bun main process, and the app's own React
 page in the operating system's webview — WebView2 on Windows, WebKitGTK on
-Linux, WKWebView on macOS. It sits beside the Python root, the Go rewrite
-(`go/` on `go-native`) and the Rust rewrite (`rust/` on `rust/gpui`).
+Linux, WKWebView on macOS. It sits beside the Python app (`python/`), the Go rewrite (`go/`) and the Rust
+rewrite (`rust/`).
 
 ## What the original does, and what this does differently
 
@@ -24,7 +24,7 @@ This version does the same work with the same window design:
 | Window | pywebview (WebView2 / WebKitGTK) | Electrobun: system webview, native window |
 | Page | React 19 + Vite, built into `presentation/ui` | **the same React app**, built by Vite into `views/mainview` |
 | Bridge | `pywebview.api` + shared state | Electrobun typed RPC + one-way messages |
-| Contract | oRPC contract (`ui-src/src/rpc/contract.ts`) | **the same contract**, shared by page and main process |
+| Contract | oRPC contract (`python/ui-src/src/rpc/contract.ts`) | **the same contract**, shared by page and main process |
 | Engine | faster-whisper (CTranslate2) | whisper.cpp (`whisper-cli`), like the Go and Rust rewrites |
 | Audio | ffmpeg, PyAV as a fallback | ffmpeg only (no PyAV equivalent on this side) |
 | Save dialog | native save dialog, name included | **folder chooser**: Electrobun's core has no save dialog, so the file is written into the folder you pick under the name the app suggests (the source's own name: `lecture.mp4` becomes `lecture.txt`, `clip.mp4` becomes `clip.wav` or `clip.mp3`) |
@@ -37,10 +37,10 @@ module it imports for pushed state, and how it learns the bridge is up. The
 transport core the page's oRPC link is built on was written to be
 transport-neutral, so it came over as-is apart from a few error strings.
 
-The UI language is English, exactly as `ui-src` is today — the "Arabic UI" line
-in the repository's root README describes an earlier version of the page, not
-this one. The transcript pane keeps `dir="auto"`, so Arabic text transcribes
-and displays right to left inside it.
+The UI language is English, exactly as `python/ui-src` is today: this page is the
+original's English UI, reused as it is, so nobody opens this directory expecting
+the Arabic interface the Python app has. The transcript pane keeps `dir="auto"`,
+so Arabic text transcribes and displays right to left inside it.
 
 ## A picture, and why there is not one of the window
 

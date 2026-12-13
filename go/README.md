@@ -1,6 +1,6 @@
 # فيديو إلى نص — Go + MyGo (native)
 
-The same app as the Python one in this repository, rewritten in Go with
+The same app as the Python one in `python/`, rewritten in Go with
 [MyGo](https://mygo.run) and drawn by MyGo itself: no HTML, no webview, no
 React. The interface is Arabic, the work happens on the machine.
 
