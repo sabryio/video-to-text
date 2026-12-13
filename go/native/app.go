@@ -543,7 +543,7 @@ func (u *UI) saveAudio() {
 		u.problem.Set(err.Error())
 		return
 	}
-	u.note.Set("حُفظ الصوت في " + path)
+	u.note.Set("حُفظ الصوت في " + ltr(path))
 }
 
 // openFolder shows the result in the desktop's file manager.
@@ -602,6 +602,10 @@ func (u *UI) drawSky(p *ui.Painter, r ui.Rect) {
 		p.FillPath(&dot, s.RGBA(255, 255, 255, float32(a)))
 	}
 }
+
+// ltr keeps a left-to-right string, such as a path, reading in its own
+// direction inside an Arabic sentence: without it the slash jumps to the end.
+func ltr(text string) string { return "\u2066" + text + "\u2069" }
 
 // clock is a segment's start as a time: 0:00, 1:07, 12:03.
 func clock(seconds float64) string {
